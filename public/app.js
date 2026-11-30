@@ -102,6 +102,7 @@ async function afterLogin() {
   renderShell();
   if (pushSupported() && Notification.permission === 'granted') subscribePush().catch(() => {});
   setTimeout(checkOnlineLeads, 800);
+  setTimeout(() => { syncAlarms(); openLeadFromUrl(); }, 1200);
   // if the page was reloaded after dialing, ask what happened on that call
   const p = pending();
   if (p) openDisposition(p.lead);
@@ -209,6 +210,37 @@ function fillTpl(t, l) {
   return t.replace(/\{name\}/g, first).replace(/\{agent\}/g, (isAdmin() ? '' : (S.profile.full_name || '')) || 'Stand Tall Realty')
     .replace(/\{project\}/g, l.project || 'our projects in Pune').replace(/\{phone\}/g, l.phone || '');
 }
+// ---------- Android app bridge (STApp is injected by the Stand Tall Android app) ----------
+const inApp = () => typeof window.STApp !== 'undefined';
+function saveWorkbook(wb, name) {
+  if (inApp()) { STApp.saveFile(name, XLSX.write(wb, { bookType: 'xlsx', type: 'base64' }), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); return; }
+  XLSX.writeFile(wb, name);
+}
+// schedule a ringing phone alarm for every upcoming follow-up of this user's leads
+async function syncAlarms() {
+  if (!inApp() || !S.profile) return;
+  try {
+    let q = sb.from('leads').select('id,name,phone,project,place,status,next_followup,agent:profiles!assigned_to(full_name)')
+      .gte('next_followup', new Date(Date.now() - 60000).toISOString()).lte('next_followup', new Date(Date.now() + 21 * 864e5).toISOString())
+      .not('status', 'in', '(not_interested,wrong_number,booked)').order('next_followup').limit(300);
+    if (!isAdmin()) q = q.eq('assigned_to', S.profile.id);
+    const { data } = await q;
+    const list = (data || []).map((l) => ({ id: l.id, at: new Date(l.next_followup).getTime(),
+      title: `📞 Follow-up: ${l.name || l.phone}`,
+      body: [l.phone, l.project, l.place, isAdmin() && l.agent ? 'Agent: ' + l.agent.full_name : ''].filter(Boolean).join(' · ') }));
+    STApp.syncAlarms(JSON.stringify(list));
+  } catch (_) {}
+}
+// opened from an alarm: show that lead
+async function openLeadFromUrl() {
+  const id = new URLSearchParams(location.search).get('lead');
+  if (!id) return;
+  history.replaceState(null, '', location.pathname);
+  const { data } = await sb.from('leads').select(LEAD_SELECT).eq('id', id).maybeSingle();
+  if (data) openLead(data);
+}
+window.stOpenLead = async (id) => { const { data } = await sb.from('leads').select(LEAD_SELECT).eq('id', id).maybeSingle(); if (data) openLead(data); };
+
 function sendWhatsApp(l, text) {
   const num = (CFG.COUNTRY_CODE + l.phone_norm).replace('+', '');
   window.open(`https://wa.me/${num}${text ? '?text=' + encodeURIComponent(text) : ''}`, '_blank');
@@ -237,8 +269,8 @@ function shareProject(l) {
     const first = (l.name || '').trim().split(/\s+/)[0];
     const agent = (isAdmin() ? '' : S.profile.full_name || '') || 'Stand Tall Realty';
     const msg = [`Hello${first ? ' ' + first : ''}, this is ${agent} from Stand Tall Realty, Pune.`, '',
-      `*${p.name}*`, p.location && `📍 ${p.location}`, p.property_type && `🏠 ${p.property_type}`, p.price_range && `💰 ${p.price_range}`,
-      p.details && '\n' + p.details, p.video_url && `\n🎥 Watch: ${p.video_url}`, '',
+      `*${p.hide_name ? (p.property_type || 'Flat') : p.name}*`, p.location && `📍 ${p.location}`, p.property_type && `🏠 ${p.property_type}`, p.price_range && `💰 ${p.price_range}`,
+      p.details && '\n' + p.details.split('\n').filter((x) => !/INTERNAL/i.test(x)).join('\n'), p.video_url && `\n🎥 Watch: ${p.video_url}`, '',
       `For a site visit or more details, call or WhatsApp ${BRAND.phone}.`, `${BRAND.site}`].filter((x) => x !== '' ? x : true).filter((x) => x !== undefined && x !== null && x !== false).join('\n');
     sendWhatsApp(l, msg); closeSheet();
   }));
@@ -484,7 +516,7 @@ async function exportAll(o = {}) {
       }; });
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Call history');
     }
-    XLSX.writeFile(wb, `stand-tall-crm-leads-${new Date().toISOString().slice(0, 10)}.xlsx`);
+    saveWorkbook(wb, `stand-tall-crm-leads-${new Date().toISOString().slice(0, 10)}.xlsx`);
     toast(`${out.length} leads downloaded`);
   } catch (e) { toast(e.message || 'Export failed'); }
 }
@@ -602,7 +634,7 @@ function openDisposition(lead) {
     });
     if (error) return toast(error.message);
     sessionStorage.removeItem('pendingCall');
-    closeSheet(); toast('Saved');
+    closeSheet(); toast('Saved'); setTimeout(syncAlarms, 800);
     const after = () => (next ? callNext() : refresh());
     if (st.outcome === 'no_answer') return openWhatsApp(lead, after);
     after();
@@ -688,10 +720,29 @@ function viewImport(el) {
         added += data;
       }
       S.distBatch = $('#bn').value.trim();
-      $('#prog').innerHTML = `✅ <b>${added}</b> new leads added · <b>${r.leads.length - added}</b> already in CRM (skipped) · ${r.dupInFile} duplicates in file · ${r.invalid} invalid.<br><br><button class="btn gold block" id="gd">Next: give leads to your team ›</button>`;
+      $('#prog').innerHTML = `✅ <b>${added}</b> new leads added · <b>${r.leads.length - added}</b> already in CRM (skipped) · ${r.dupInFile} duplicates in file · ${r.invalid} invalid.<br><br><button class="btn gold block" id="gt">🔁 Give turn by turn now (one each)</button><button class="btn ghost block" style="margin-top:8px" id="gd">Give by number ranges instead ›</button>`;
       $('#gd').onclick = () => { S.tab = 'dist'; renderShell(); };
+      $('#gt').onclick = async () => { $('#gt').disabled = true; const n = await giveTurnwise($('#bn').value.trim() || null); toast(`✅ ${n} leads given turn by turn`); S.tab = 'dist'; renderShell(); };
     };
   };
+}
+
+// hand out all unassigned leads of a batch one by one: Kafil, Shahzeb, Kafil, Shahzeb...
+async function giveTurnwise(batch) {
+  let total = 0;
+  for (;;) {
+    let q = sb.from('leads').select('id').is('assigned_to', null).order('created_at').order('id').limit(500);
+    if (batch && batch !== 'ALL') q = q.eq('batch', batch);
+    const { data, error } = await q;
+    if (error) { toast(error.message); break; }
+    if (!data.length) break;
+    const { data: n, error: e2 } = await sb.rpc('assign_turnwise', { p_ids: data.map((x) => x.id) });
+    if (e2) { toast(e2.message); break; }
+    total += n;
+    toast(`${total} leads given…`);
+    if (data.length < 500) break;
+  }
+  return total;
 }
 
 // ---------- Distribute (admin) ----------
@@ -714,7 +765,8 @@ async function viewDist(el) {
     <div id="tot" class="note"></div>
     ${ag.map((a) => `<div class="row" style="margin-top:8px;align-items:end"><div style="flex:1.4"><b>${esc(a.full_name || a.email)}</b></div>
       <input type="number" min="1" class="rf" data-id="${a.id}" placeholder="From"><input type="number" min="1" class="rt" data-id="${a.id}" placeholder="To"></div>`).join('')}
-    <div class="row" style="margin-top:12px"><button class="btn ghost" id="eq">Split equally</button><button class="btn gold" id="go">Distribute</button></div></div>`
+    <div class="row" style="margin-top:12px"><button class="btn ghost" id="eq">Split equally</button><button class="btn gold" id="go">Distribute</button></div>
+    <button class="btn block" style="margin-top:8px" id="tw">🔁 Give turn by turn (1 each, alternating)</button></div>`
   : '<div class="card empty">No unassigned leads. Upload a new Excel in the Import tab.</div>'}
   <h2>Current leads with each agent</h2>
   ${ag.map((a) => { const tot = sum((x) => x.assigned_to === a.id), nw = sum((x) => x.assigned_to === a.id && x.status === 'new');
@@ -725,6 +777,7 @@ async function viewDist(el) {
     const upd = () => { $('#tot').innerHTML = `This upload has <b>${total()}</b> leads (numbers 1 to ${total()}).`; };
     upd();
     $('#bsel').onchange = (e) => { sel = e.target.value; S.distBatch = sel; upd(); document.querySelectorAll('.rf,.rt').forEach((i) => (i.value = '')); };
+    $('#tw').onclick = async () => { if (!confirm(`Give all ${total()} leads one by one in turn to the agents?`)) return; $('#tw').disabled = true; const n = await giveTurnwise(sel); toast(`✅ ${n} leads given turn by turn`); viewDist(el); };
     $('#eq').onclick = () => {
       const t = total(), per = Math.ceil(t / ag.length);
       ag.forEach((a, i) => {
@@ -902,7 +955,7 @@ function openAddLead(done) {
     <label>Budget (optional)</label><input id="ab" type="text">
     ${isAdmin() ? '' : '<label>Note (who is this person, how do you know them?)</label><textarea id="anote"></textarea><div class="note">Admin will check and approve this lead. Once approved it comes to your list.</div>'}
     <label>Source</label><select id="as">${SOURCES.map((x) => `<option>${x}</option>`).join('')}</select>
-    ${isAdmin() ? `<label>Assign to</label><select id="aa"><option value="">Unassigned</option>${S.agents.filter(isAgent).map((a) => `<option value="${a.id}">${esc(a.full_name || a.email)}</option>`).join('')}</select>` : ''}
+    ${isAdmin() ? `<label>Assign to</label><select id="aa"><option value="turn">🔁 Turn by turn (next in line)</option><option value="">Keep unassigned</option>${S.agents.filter(isAgent).map((a) => `<option value="${a.id}">${esc(a.full_name || a.email)}</option>`).join('')}</select>` : ''}
     <div class="row" style="margin-top:14px"><button class="btn ghost" id="ac">Cancel</button><button class="btn gold" id="asv">Save</button></div>`);
   bindProjectPicker('aj');
   $('#ac').onclick = closeSheet;
@@ -917,12 +970,14 @@ function openAddLead(done) {
       closeSheet(); toast('Sent to admin for approval'); if (done) done();
       return;
     }
-    const to = $('#aa').value || null;
-    const { error } = await sb.from('leads').insert({
+    const turn = $('#aa').value === 'turn';
+    const to = turn ? null : ($('#aa').value || null);
+    const { data: nl, error } = await sb.from('leads').insert({
       name: $('#an').value.trim(), phone: $('#ap').value.trim(), phone_norm: norm,
       project: projectName('aj'), budget: $('#ab').value.trim() || null, source: $('#as').value,
       assigned_to: to, assigned_at: to ? new Date().toISOString() : null,
-    });
+    }).select('id').single();
+    if (!error && turn) { const { error: te } = await sb.rpc('assign_turnwise', { p_ids: [nl.id] }); if (te) toast(te.message); }
     if (error) return toast(error.code === '23505' ? 'This number already exists in the CRM' : error.message);
     closeSheet(); toast('Lead added'); if (done) done();
   };
