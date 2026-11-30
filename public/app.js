@@ -241,8 +241,10 @@ async function openLeadFromUrl() {
 }
 window.stOpenLead = async (id) => { const { data } = await sb.from('leads').select(LEAD_SELECT).eq('id', id).maybeSingle(); if (data) openLead(data); };
 
+// Indian numbers are stored as 10 digits; foreign numbers keep their country code
+const fullNum = (l) => (String(l.phone_norm).length > 10 ? '+' + l.phone_norm : CFG.COUNTRY_CODE + l.phone_norm);
 function sendWhatsApp(l, text) {
-  const num = (CFG.COUNTRY_CODE + l.phone_norm).replace('+', '');
+  const num = fullNum(l).replace('+', '');
   window.open(`https://wa.me/${num}${text ? '?text=' + encodeURIComponent(text) : ''}`, '_blank');
 }
 async function openWhatsApp(l, onDone) {
@@ -527,7 +529,7 @@ async function openLead(l) {
   openSheet('<div class="empty">Loading…</div>');
   const { data: hist } = await sb.from('calls').select('*, by:profiles!agent_id(full_name)').eq('lead_id', l.id).order('called_at', { ascending: false });
   const extra = Object.entries(l.extra || {});
-  const waNum = (CFG.COUNTRY_CODE + l.phone_norm).replace('+', '');
+  const waNum = fullNum(l).replace('+', '');
   openSheet(`
     <h3>${esc(l.name || 'No name')}</h3>
     <div><span class="pill ${l.status}">${STATUS[l.status]}</span> <span class="pill ${l.temperature}">${l.temperature}</span></div>
@@ -569,7 +571,7 @@ const pending = () => { try { return JSON.parse(sessionStorage.getItem('pendingC
 
 function startCall(lead) {
   sessionStorage.setItem('pendingCall', JSON.stringify({ lead, at: Date.now() }));
-  window.location.href = 'tel:' + CFG.COUNTRY_CODE + lead.phone_norm;
+  window.location.href = 'tel:' + fullNum(lead);
 }
 
 // when the agent comes back to the app after the call, ask what happened
