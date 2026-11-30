@@ -401,7 +401,7 @@ async function viewLeads(el) {
   $('#ft').onchange = (e) => { f.temp = e.target.value; load(true); };
   if (isAdmin()) {
     $('#fa').onchange = (e) => { f.agent = e.target.value; load(true); };
-    $('#exp').onclick = exportAll;
+    $('#exp').onclick = openExport;
     $('#fb').onchange = (e) => { f.batch = e.target.value; load(true); };
     sb.from('leads').select('batch').not('batch', 'is', null).limit(5000).then(({ data }) => {
       const names = [...new Set((data || []).map((x) => x.batch))].sort();
@@ -424,24 +424,69 @@ async function viewLeads(el) {
   load(true);
 }
 
-async function exportAll() {
+function openExport() {
+  const ag = S.agents.filter(isAgent);
+  openSheet(`<h3>⬇ Download Excel</h3><div class="note">Leads with their project, budget and call details. A second sheet has every call and what was discussed.</div>
+    <label>Agent</label><select id="xa"><option value="">All agents</option>${ag.map((a) => `<option value="${a.id}">${esc(a.full_name || a.email)}</option>`).join('')}</select>
+    <label>Status</label><select id="xs"><option value="">All</option>${Object.entries(STATUS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
+    <label>Calls / leads from date (optional)</label><input id="xf" type="date">
+    <label>To date (optional)</label><input id="xt" type="date">
+    <label><input type="checkbox" id="xc" checked> Include call history sheet</label>
+    <div class="row" style="margin-top:14px"><button class="btn ghost" id="xx">Cancel</button><button class="btn gold" id="xg">Download</button></div>`);
+  $('#xx').onclick = closeSheet;
+  $('#xg').onclick = () => { const o = { agent: $('#xa').value, status: $('#xs').value, from: $('#xf').value, to: $('#xt').value, calls: $('#xc').checked }; closeSheet(); exportAll(o); };
+}
+async function exportAll(o = {}) {
   toast('Preparing export…');
-  let rows = [], from = 0;
-  for (;;) {
-    const { data, error } = await sb.from('leads').select(LEAD_SELECT).order('id').range(from, from + 999);
-    if (error) return toast(error.message);
-    rows = rows.concat(data);
-    if (data.length < 1000) break;
-    from += 1000;
-  }
-  const out = rows.map((l) => ({
-    Name: l.name, Phone: l.phone, Agent: l.agent ? l.agent.full_name : '', Status: STATUS[l.status], Temperature: l.temperature,
-    Calls: l.call_count, 'Last called': l.last_called_at || '', 'Next follow-up': l.next_followup || '', 'Last note': l.last_note || '',
-    Batch: l.batch || '', Place: l.place || '', ...l.extra,
-  }));
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(out), 'Leads');
-  XLSX.writeFile(wb, `crm-leads-${new Date().toISOString().slice(0, 10)}.xlsx`);
+  const from = o.from ? new Date(o.from + 'T00:00:00').toISOString() : null;
+  const to = o.to ? new Date(new Date(o.to + 'T00:00:00').getTime() + 864e5).toISOString() : null;
+  const page = async (mk) => {
+    let rows = [], i = 0;
+    for (;;) {
+      const { data, error } = await mk().range(i, i + 999);
+      if (error) throw error;
+      rows = rows.concat(data);
+      if (data.length < 1000) break;
+      i += 1000;
+    }
+    return rows;
+  };
+  try {
+    const leads = await page(() => {
+      let q = sb.from('leads').select(LEAD_SELECT).order('id');
+      if (o.agent) q = q.eq('assigned_to', o.agent);
+      if (o.status) q = q.eq('status', o.status);
+      if (from) q = q.gte('created_at', from);
+      if (to) q = q.lt('created_at', to);
+      return q;
+    });
+    const dt = (x) => (x ? new Date(x).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : '');
+    const out = leads.map((l) => ({
+      Name: l.name, Phone: l.phone, 'Project enquired': l.project || '', Budget: l.budget || '', Source: l.source || '', 'Society / Area': l.place || '',
+      Agent: l.agent ? l.agent.full_name : '', Status: STATUS[l.status], Temperature: l.temperature, Calls: l.call_count,
+      'Last called': dt(l.last_called_at), 'Next follow-up': dt(l.next_followup), 'Last note': l.last_note || '',
+      'Added on': dt(l.created_at), Batch: l.batch || '', ...l.extra,
+    }));
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(out), 'Leads');
+    if (o.calls !== false) {
+      const byId = Object.fromEntries(leads.map((l) => [l.id, l]));
+      const calls = await page(() => {
+        let q = sb.from('calls').select('*, by:profiles!agent_id(full_name)').order('called_at', { ascending: false });
+        if (o.agent) q = q.eq('agent_id', o.agent);
+        if (from) q = q.gte('called_at', from);
+        if (to) q = q.lt('called_at', to);
+        return q;
+      });
+      const rows = calls.filter((c) => byId[c.lead_id]).map((c) => { const l = byId[c.lead_id]; return {
+        'Call date': dt(c.called_at), Name: l.name, Phone: l.phone, Agent: c.by ? c.by.full_name : c.agent_name || '', Outcome: STATUS[c.outcome] || c.outcome,
+        Reason: c.reason || '', Temperature: c.temperature || '', 'Project discussed': c.project_other || (l.project || ''), 'What was discussed': c.note || '', 'Follow-up': dt(c.followup_at),
+      }; });
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Call history');
+    }
+    XLSX.writeFile(wb, `stand-tall-crm-leads-${new Date().toISOString().slice(0, 10)}.xlsx`);
+    toast(`${out.length} leads downloaded`);
+  } catch (e) { toast(e.message || 'Export failed'); }
 }
 
 // ---------- lead detail ----------
