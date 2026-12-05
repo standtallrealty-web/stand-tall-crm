@@ -161,6 +161,8 @@ async function enablePush() {
 }
 
 async function onBell() {
+  // Android app: follow-ups ring as phone alarms; the bell just refreshes them
+  if (inApp()) { await syncAlarms(); return toast('✅ Follow-up alarms are on in this app. They ring at each follow-up time.'); }
   if (!pushSupported() || Notification.permission !== 'granted') return enablePush();
   toast('Sending a test notification…');
   try { await subscribePush(); } catch (_) {}
@@ -172,7 +174,11 @@ async function onBell() {
 function renderPushBar() {
   const el = $('#pushbar'); if (!el) return;
   let msg = '', btn = '';
-  if (!pushSupported()) msg = 'On iPhone: add this app to your Home Screen (Share → Add to Home Screen), open it from there, then tap 🔔 to get reminders.';
+  const ios = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+  if (inApp()) msg = ''; // Android app: reminders are native ringing alarms, nothing to set up here
+  else if (!pushSupported()) msg = ios
+    ? 'On iPhone: add this app to your Home Screen (Share → Add to Home Screen), open it from there, then tap 🔔 to get reminders.'
+    : 'For follow-up alarms on Android, install the STR CRM app: stand-tall-crm.standtallrealty.workers.dev/app';
   else if (Notification.permission === 'default') { msg = 'Turn on follow-up reminders so you never miss a call.'; btn = '<button class="btn gold sm" id="pb">Turn on</button>'; }
   else if (Notification.permission === 'denied') msg = 'Reminders are blocked. Allow notifications for this app in your phone settings.';
   el.innerHTML = msg ? `<div class="card" style="margin:10px 12px 0;display:flex;gap:10px;align-items:center"><div style="flex:1;font-size:13px">${msg}</div>${btn}</div>` : '';
