@@ -521,6 +521,7 @@ async function exportAll(o = {}) {
       const rows = calls.filter((c) => byId[c.lead_id]).map((c) => { const l = byId[c.lead_id]; return {
         'Call date': dt(c.called_at), Name: l.name, Phone: l.phone, Agent: c.by ? c.by.full_name : c.agent_name || '', Outcome: STATUS[c.outcome] || c.outcome,
         Reason: c.reason || '', Temperature: c.temperature || '', 'Project discussed': c.project_other || (l.project || ''), 'What was discussed': c.note || '', 'Follow-up': dt(c.followup_at),
+        'AI notes': c.ai_summary && c.ai_summary.note ? c.ai_summary.note : '',
         'Call length': c.duration_sec != null ? (c.duration_sec > 0 ? fmtDur(c.duration_sec) : 'Not connected') : '', Recording: c.recording_path ? 'Yes' : '',
       }; });
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Call history');
@@ -552,7 +553,7 @@ async function openLead(l) {
     <button class="btn ghost block sm" id="logm">Log a call manually</button>
     ${isAdmin() ? `<label>Reassign to</label><select id="reas"><option value="">Unassigned</option>${S.agents.filter(isAgent).map((a) => `<option value="${a.id}" ${a.id === l.assigned_to ? 'selected' : ''}>${esc(a.full_name || a.email)}</option>`).join('')}</select>` : ''}
     <h2>History</h2>
-    ${(hist || []).length ? hist.map((c) => `<div class="hist"><b>${STATUS[c.outcome]}</b> ${c.temperature ? `<span class="pill ${c.temperature}">${c.temperature}</span>` : ''}<br>${c.note ? esc(c.note) + '<br>' : ''}<small>${fmt(c.called_at)} · ${esc(c.by ? c.by.full_name : (c.agent_name || 'Former agent'))}${c.duration_sec != null ? (c.duration_sec > 0 ? ' · 📞 ' + fmtDur(c.duration_sec) : ' · not connected') : ''}${c.followup_at ? ' · follow-up ' + fmt(c.followup_at) : ''}</small>${c.recording_path ? `<div style="margin-top:6px"><button class="btn ghost sm" data-play="${esc(c.recording_path)}">▶ Play recording</button></div>` : ((c.agent_id === S.profile.id || isAdmin()) && Date.now() - new Date(c.called_at).getTime() < 3 * 864e5 && c.duration_sec !== 0 ? `<div style="margin-top:6px"><button class="btn ghost sm" data-attach="${c.id}" data-lead="${l.id}">🎙 Add recording</button></div>` : '')}</div>`).join('') : '<div class="note">No calls yet</div>'}
+    ${(hist || []).length ? hist.map((c) => `<div class="hist"><b>${STATUS[c.outcome]}</b> ${c.temperature ? `<span class="pill ${c.temperature}">${c.temperature}</span>` : ''}<br>${c.note ? esc(c.note) + '<br>' : ''}<small>${fmt(c.called_at)} · ${esc(c.by ? c.by.full_name : (c.agent_name || 'Former agent'))}${c.duration_sec != null ? (c.duration_sec > 0 ? ' · 📞 ' + fmtDur(c.duration_sec) : ' · not connected') : ''}${c.followup_at ? ' · follow-up ' + fmt(c.followup_at) : ''}</small>${c.ai_summary && c.ai_summary.note ? `<div class="note" style="margin-top:4px">🤖 ${esc(c.ai_summary.note)}</div>` : ''}${c.transcript ? `<details style="margin-top:4px"><summary class="note">📝 Transcript${c.ai_summary && c.ai_summary.language ? ' (' + esc(c.ai_summary.language) + ')' : ''}</summary><div class="note" style="white-space:pre-wrap">${esc(c.transcript)}</div></details>` : ''}${c.recording_path ? `<div style="margin-top:6px"><button class="btn ghost sm" data-play="${esc(c.recording_path)}">▶ Play recording</button></div>` : ((c.agent_id === S.profile.id || isAdmin()) && Date.now() - new Date(c.called_at).getTime() < 3 * 864e5 && c.duration_sec !== 0 ? `<div style="margin-top:6px"><button class="btn ghost sm" data-attach="${c.id}" data-lead="${l.id}">🎙 Add recording</button></div>` : '')}</div>`).join('') : '<div class="note">No calls yet</div>'}
     ${isAdmin() ? '<button class="btn red block sm" style="margin-top:12px" id="dl">🗑 Delete this lead</button>' : ''}
     <button class="btn ghost block" style="margin-top:12px" id="cl">Close</button>`);
   $('#cl').onclick = closeSheet;
@@ -590,6 +591,7 @@ window.stCallResult = (r) => {
   const id = String(r.lead);
   S.callRes[id] = Object.assign(S.callRes[id] || {}, r);
   renderCallInfo(id);
+  if (r.stage === 'rec' && r.path) runAi(id, r.path);
 };
 function renderCallInfo(id) {
   const box = document.querySelector(`#cinfo[data-lead="${id}"]`);
@@ -606,8 +608,74 @@ function renderCallInfo(id) {
     t = `✅ Connected · ${fmtDur(r.duration)}`;
     t += { looking: ' · 🎙 Looking for the recording…', uploading: ' · 🎙 Saving the recording…', rec: ' · 🎙 Recording saved', norec: ' · No recording found (is auto call recording on?)', recfail: ' · Recording could not be saved' }[r.stage] || '';
   }
-  box.textContent = t;
+  const ai = r && { working: '🤖 AI is listening to the call and filling this in…', done: '🤖 Filled in by AI from the call. Please check everything, then tap Save.', none: '🤖 AI could not hear any talking in the recording.', fail: '🤖 AI notes are not available for this call. Please fill it in yourself.' }[r.aiState];
+  box.innerHTML = esc(t) + (ai ? `<div style="margin-top:4px;color:${r.aiState === 'done' ? '#1f7a4d' : 'inherit'}">${esc(ai)}</div>` : '');
   if (r && r.duration === 0 && !document.querySelector('#oc .chip.on')) { const c = document.querySelector('#oc .chip[data-k="no_answer"]'); if (c) c.click(); }
+}
+// ---------- AI call notes: recording -> text (any language) -> outcome, notes, visit/follow-up ----------
+async function aiAnalyze(blob, leadId, path) {
+  const b64 = await new Promise((ok, no) => {
+    const fr = new FileReader();
+    fr.onload = () => ok(String(fr.result).split(',')[1] || '');
+    fr.onerror = () => no(fr.error);
+    fr.readAsDataURL(blob);
+  });
+  const { data } = await sb.auth.getSession();
+  const token = data && data.session && data.session.access_token;
+  const r = await fetch(`/api/analyze-call?lead=${encodeURIComponent(leadId)}&path=${encodeURIComponent(path || '')}`, {
+    method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'text/plain' }, body: b64,
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.error) throw new Error(j.error || 'AI error ' + r.status);
+  return j;
+}
+async function runAi(id, path, blob) {
+  const st = (S.callRes[id] = S.callRes[id] || {});
+  if (st.aiState === 'working' || st.aiState === 'done') return;
+  st.aiState = 'working';
+  renderCallInfo(id);
+  try {
+    if (!blob) {
+      const { data, error } = await sb.storage.from('call-recordings').download(path);
+      if (error) throw error;
+      blob = data;
+    }
+    const res = await aiAnalyze(blob, id, path);
+    st.ai = res.ai; st.transcript = res.transcript;
+    st.aiState = res.ai ? 'done' : 'none';
+  } catch (e) {
+    st.aiState = 'fail'; st.aiErr = e.message;
+  }
+  renderCallInfo(id);
+  if (document.querySelector(`#cinfo[data-lead="${id}"]`)) applyAi(id);
+  else if (st.aiState === 'done') toast('🤖 AI notes saved to the call history');
+}
+// fill the open outcome form with what the AI understood (only fields the employee hasn't filled)
+function applyAi(id) {
+  const st = S.callRes[id];
+  const a = st && st.ai;
+  if (!a || st.used || st.applied || !document.querySelector(`#cinfo[data-lead="${id}"]`)) return;
+  st.applied = true;
+  if (a.outcome && !document.querySelector('#oc .chip.on')) { const c = document.querySelector(`#oc .chip[data-k="${a.outcome}"]`); if (c) c.click(); }
+  if (a.temperature) { const c = document.querySelector(`#tp .chip[data-k="${a.temperature}"]`); if (c) c.click(); }
+  if (a.reason && $('#rs')) {
+    const want = a.reason.toLowerCase();
+    const chips = [...document.querySelectorAll('#rs .chip')];
+    const hit = chips.find((c) => c.dataset.k !== 'Other' && (want.includes(c.dataset.k.toLowerCase()) || c.dataset.k.toLowerCase().includes(want)));
+    if (hit) hit.click();
+    else { const o = chips.find((c) => c.dataset.k === 'Other'); if (o) { o.click(); $('#rso').value = a.reason; } }
+  }
+  if (a.project) { const p = S.projects.find((x) => x.name === a.project); if (p && $('#dp-s') && !$('#dp-s').value) $('#dp-s').value = String(p.id); }
+  const fuAt = a.site_visit_at ? new Date(new Date(a.site_visit_at).getTime() - 3600e3).toISOString() : a.followup_at;
+  if (fuAt && $('#fu')) $('#fu').value = localInput(new Date(fuAt));
+  if ($('#nt') && !$('#nt').value.trim()) {
+    const lines = [];
+    if (a.site_visit_at) lines.push('🏠 Site visit: ' + fmt(a.site_visit_at));
+    if (a.note) lines.push(a.note);
+    const extra = [a.bhk, a.budget && 'Budget ' + a.budget].filter(Boolean).join(' · ');
+    if (extra && !(a.note || '').toLowerCase().includes((a.budget || a.bhk || '').toLowerCase())) lines.push(extra);
+    $('#nt').value = lines.join('\n');
+  }
 }
 async function playRecording(btn, path) {
   btn.disabled = true;
@@ -629,7 +697,8 @@ function attachRecording(callId, leadId) {
     if (error) return toast(error.message);
     const { error: e2 } = await sb.rpc('set_call_recording', { p_call: Number(callId), p_path: path });
     if (e2) return toast(e2.message);
-    toast('🎙 Recording saved');
+    toast('🎙 Recording saved. 🤖 AI is reading the call…');
+    try { await aiAnalyze(f, leadId, path); toast('🤖 AI notes added'); } catch (e) { toast('AI notes not available: ' + e.message); }
     window.stOpenLead(leadId);
   };
   inp.click();
@@ -715,6 +784,7 @@ function openDisposition(lead) {
     });
     if (error) return toast(error.message);
     sessionStorage.removeItem('pendingCall');
+    if (S.callRes[String(lead.id)]) S.callRes[String(lead.id)].used = true;
     closeSheet(); toast('Saved'); setTimeout(syncAlarms, 800);
     const after = () => (next ? callNext() : refresh());
     if (st.outcome === 'no_answer') return openWhatsApp(lead, after);
@@ -722,6 +792,7 @@ function openDisposition(lead) {
   };
   bindProjectPicker('dp');
   renderCallInfo(String(lead.id));
+  applyAi(String(lead.id));
   $('#sv').onclick = () => save(false);
   $('#sn').onclick = () => save(true);
   $('#sk').onclick = () => { sessionStorage.removeItem('pendingCall'); closeSheet(); };
@@ -1119,8 +1190,13 @@ async function viewDisposed(el) {
       <div style="margin-top:4px"><span class="pill cold">${STATUS[r.outcome]}</span> <b>${esc(r.reason || 'No reason given')}</b></div>
       ${r.note ? `<div class="note">${esc(r.note)}</div>` : ''}
       <div class="note">${esc(r.agent_name || '')} · ${fmt(r.called_at)}${r.verified_at ? ' · ✅ Verified' : ''}</div>
-      ${r.recording_path ? `<div style="margin-top:6px"><button class="btn ghost sm" data-play="${esc(r.recording_path)}">▶ Play recording${r.duration_sec ? ' (' + fmtDur(r.duration_sec) + ')' : ''}</button></div>` : (r.duration_sec != null ? `<div class="note">${r.duration_sec > 0 ? '📞 Call length ' + fmtDur(r.duration_sec) : '❌ Call not connected'}</div>` : '')}
+      ${r.recording_path ? `<div data-tr="${r.call_id}"></div><div style="margin-top:6px"><button class="btn ghost sm" data-play="${esc(r.recording_path)}">▶ Play recording${r.duration_sec ? ' (' + fmtDur(r.duration_sec) + ')' : ''}</button></div>` : (r.duration_sec != null ? `<div class="note">${r.duration_sec > 0 ? '📞 Call length ' + fmtDur(r.duration_sec) : '❌ Call not connected'}</div>` : '')}
       <div class="row" style="margin-top:6px">${r.verified_at ? '' : `<button class="btn ghost sm" data-v="${r.call_id}">✅ Mark verified</button>`}${r.lead_status === 'new' ? '' : `<button class="btn ghost sm" data-r="${r.lead_id}">↩ Re-open lead</button>`}</div></div>`).join('') : '<div class="empty">No disposed leads for this selection</div>';
+    const trIds = rows.filter((r) => r.recording_path).map((r) => r.call_id);
+    if (trIds.length) sb.from('calls').select('id,transcript,ai_summary').in('id', trIds).then(({ data: tr }) => (tr || []).forEach((c) => {
+      const box = el.querySelector(`[data-tr="${c.id}"]`);
+      if (box && (c.transcript || c.ai_summary)) box.innerHTML = `${c.ai_summary && c.ai_summary.note ? `<div class="note">🤖 ${esc(c.ai_summary.note)}</div>` : ''}${c.transcript ? `<details><summary class="note">📝 Transcript</summary><div class="note" style="white-space:pre-wrap">${esc(c.transcript)}</div></details>` : ''}`;
+    }));
     el.querySelectorAll('[data-v]').forEach((b) => (b.onclick = async () => { const { error: e } = await sb.rpc('verify_call', { p_id: Number(b.dataset.v) }); if (e) return toast(e.message); toast('Verified'); load(); }));
     el.querySelectorAll('[data-r]').forEach((b) => (b.onclick = async () => { if (!confirm('Put this lead back in the agent’s new queue?')) return; const { error: e } = await sb.rpc('reopen_lead', { p_lead: Number(b.dataset.r) }); if (e) return toast(e.message); toast('Lead re-opened'); load(); }));
   };
