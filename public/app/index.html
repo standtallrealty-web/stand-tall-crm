@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Download STR CRM</title>
+<meta name="theme-color" content="#0c1729">
+<link rel="icon" href="../icon-192.png">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: #0c1729; color: #fff; }
+  .wrap { max-width: 520px; margin: 0 auto; padding: 28px 20px 40px; }
+  .head { text-align: center; margin-bottom: 22px; }
+  .head img { width: 84px; height: 84px; border-radius: 18px; background: #fff; }
+  h1 { font-size: 26px; margin: 12px 0 4px; letter-spacing: .5px; }
+  .gold { color: #d4a64a; }
+  .ver { color: #9fb0c8; font-size: 14px; }
+  .card { background: #13223b; border: 1px solid #22355a; border-radius: 16px; padding: 18px; margin-top: 16px; }
+  h2 { font-size: 18px; margin: 0 0 10px; }
+  .btn { display: block; text-align: center; background: #d4a64a; color: #0c1729; font-weight: 800; font-size: 18px;
+         padding: 16px; border-radius: 12px; text-decoration: none; margin: 6px 0 14px; }
+  ol { margin: 0; padding-left: 20px; line-height: 1.6; color: #d9e1ec; }
+  .tip { background: #1d2f4f; border-radius: 10px; padding: 10px 12px; font-size: 14px; color: #c9d3e0; margin-bottom: 12px; }
+  code { background: #0c1729; padding: 2px 6px; border-radius: 6px; color: #f0d58c; word-break: break-all; }
+  .foot { text-align: center; color: #7f90aa; font-size: 13px; margin-top: 22px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <img src="../icon-192.png" alt="">
+    <h1>STR <span class="gold">CRM</span></h1>
+    <div class="ver" id="ver">Stand Tall Realty · team app</div>
+  </div>
+
+  <div class="card">
+    <h2>📱 Android phone</h2>
+    <div class="tip">If this page opened inside WhatsApp, tap <b>⋮</b> at the top and choose <b>Open in Chrome</b> first.</div>
+    <a class="btn" href="STR-CRM.apk" download="STR-CRM.apk">⬇ Download STR CRM for Android</a>
+    <ol>
+      <li>Tap the button and let the file download.</li>
+      <li>Open the downloaded <b>STR-CRM.apk</b>.</li>
+      <li>If asked, allow <b>Install unknown apps</b> for Chrome, then tap <b>Install</b>.</li>
+      <li>If Play Protect warns, tap <b>More details → Install anyway</b>.</li>
+      <li>Open <b>STR CRM</b>, log in, and tap <b>Allow</b> on every permission it asks for.</li>
+    </ol>
+    <div class="tip" style="margin-top:12px">Future updates install from inside the app. When a new version is out, the app shows <b>Update now</b>.</div>
+  </div>
+
+  <div class="card">
+    <h2>🍎 iPhone</h2>
+    <ol>
+      <li>Open <code>stand-tall-crm.standtallrealty.workers.dev</code> in <b>Safari</b>.</li>
+      <li>Tap the <b>Share</b> button, then <b>Add to Home Screen</b> → <b>Add</b>.</li>
+      <li>Open <b>STR CRM</b> from the Home Screen and log in.</li>
+    </ol>
+  </div>
+
+  <div class="foot">Your login (email and password) comes from your admin.</div>
+</div>
+<script>
+  fetch('version.json?t=' + Date.now()).then((r) => r.json()).then((v) => {
+    document.getElementById('ver').textContent = 'Latest version ' + v.versionName + ' · Stand Tall Realty team app';
+  }).catch(() => {});
+</script>
+</body>
+</html>
