@@ -591,7 +591,8 @@ window.stCallResult = (r) => {
   const id = String(r.lead);
   S.callRes[id] = Object.assign(S.callRes[id] || {}, r);
   renderCallInfo(id);
-  if (r.stage === 'rec' && r.path) runAi(id, r.path);
+  // AI notes only for real conversations (15 seconds or more) to save the free daily AI allowance
+  if (r.stage === 'rec' && r.path && (S.callRes[id].duration || 0) >= 15) runAi(id, r.path);
 };
 function renderCallInfo(id) {
   const box = document.querySelector(`#cinfo[data-lead="${id}"]`);
