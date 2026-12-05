@@ -7,6 +7,7 @@ import android.app.NotificationManager;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
@@ -29,6 +30,8 @@ import android.widget.Toast;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.List;
 
 public class MainActivity extends Activity {
     static final String HOST = "stand-tall-crm.standtallrealty.workers.dev";
@@ -39,6 +42,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        CallTracker.cur = this;
         getWindow().setStatusBarColor(Color.parseColor("#0c1729"));
         getWindow().setNavigationBarColor(Color.parseColor("#0c1729"));
         web = new WebView(this);
@@ -55,7 +59,12 @@ public class MainActivity extends Activity {
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 Uri u = r.getUrl();
                 if ("https".equals(u.getScheme()) && HOST.equals(u.getHost())) return false;
-                try { startActivity(new Intent(u.getScheme() != null && u.getScheme().equals("tel") ? Intent.ACTION_DIAL : Intent.ACTION_VIEW, u)); } catch (Exception e) { Toast.makeText(MainActivity.this, "No app to open this", Toast.LENGTH_SHORT).show(); }
+                String action = Intent.ACTION_VIEW;
+                if ("tel".equals(u.getScheme()))
+                    action = checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED ? Intent.ACTION_CALL : Intent.ACTION_DIAL;
+                try { startActivity(new Intent(action, u)); } catch (Exception e) {
+                    try { startActivity(new Intent(Intent.ACTION_DIAL, u)); } catch (Exception e2) { Toast.makeText(MainActivity.this, "No app to open this", Toast.LENGTH_SHORT).show(); }
+                }
                 return true;
             }
         });
@@ -72,7 +81,21 @@ public class MainActivity extends Activity {
             }
         });
         web.loadUrl(urlFor(getIntent()));
-        askPermissions();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        CallTracker.cur = this;
+        // just back from a call: don't open settings screens on top of the outcome form
+        if (CallTracker.prefs(this).getLong("lead", 0) == 0) setupStep();
+        CallTracker.maybeProcess(this);
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (CallTracker.cur == this) CallTracker.cur = null;
+        super.onDestroy();
     }
 
     String urlFor(Intent i) {
@@ -87,29 +110,53 @@ public class MainActivity extends Activity {
         if (lead > 0) web.evaluateJavascript("window.stOpenLead && window.stOpenLead(" + lead + ")", null);
     }
 
-    void askPermissions() {
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
-            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
+    // Phone setup, one screen at a time (each asked at most twice): permissions, all-files access
+    // (to pick up call recordings), battery, exact alarms, full-screen alarms.
+    void setupStep() {
+        SharedPreferences sp = getSharedPreferences("setup", MODE_PRIVATE);
+        List<String> need = new ArrayList<>();
+        if (Build.VERSION.SDK_INT >= 33) { need.add(Manifest.permission.POST_NOTIFICATIONS); need.add(Manifest.permission.READ_MEDIA_AUDIO); }
+        else need.add(Manifest.permission.READ_EXTERNAL_STORAGE);
+        need.add(Manifest.permission.READ_CALL_LOG);
+        need.add(Manifest.permission.CALL_PHONE);
+        List<String> ask = new ArrayList<>();
+        for (String p : need)
+            if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED && sp.getInt("p:" + p, 0) < 2) ask.add(p);
+        if (!ask.isEmpty()) {
+            SharedPreferences.Editor ed = sp.edit();
+            for (String p : ask) ed.putInt("p:" + p, sp.getInt("p:" + p, 0) + 1);
+            ed.apply();
+            requestPermissions(ask.toArray(new String[0]), 11);
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager() && once(sp, "files")) {
+            Toast.makeText(this, "Turn ON \"Allow access to manage all files\" so STR CRM can attach call recordings", Toast.LENGTH_LONG).show();
+            try { startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + getPackageName()))); }
+            catch (Exception e) { try { startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)); } catch (Exception ignored) {} }
+            return;
+        }
         try {
             PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
-            if (!pm.isIgnoringBatteryOptimizations(getPackageName())) {
-                Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName()));
-                startActivity(i);
+            if (!pm.isIgnoringBatteryOptimizations(getPackageName()) && once(sp, "battery")) {
+                startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName())));
+                return;
             }
         } catch (Exception ignored) {}
-        if (Build.VERSION.SDK_INT >= 34) {
-            NotificationManager nm = getSystemService(NotificationManager.class);
-            if (!nm.canUseFullScreenIntent()) {
-                Toast.makeText(this, "Allow full-screen alerts so follow-up alarms can ring", Toast.LENGTH_LONG).show();
-                try { startActivity(new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:" + getPackageName()))); } catch (Exception ignored) {}
-            }
+        if (Build.VERSION.SDK_INT >= 31 && !getSystemService(AlarmManager.class).canScheduleExactAlarms() && once(sp, "exact")) {
+            try { startActivity(new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:" + getPackageName()))); } catch (Exception ignored) {}
+            return;
         }
-        if (Build.VERSION.SDK_INT >= 31) {
-            AlarmManager am = getSystemService(AlarmManager.class);
-            if (!am.canScheduleExactAlarms()) {
-                try { startActivity(new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:" + getPackageName()))); } catch (Exception ignored) {}
-            }
+        if (Build.VERSION.SDK_INT >= 34 && !getSystemService(NotificationManager.class).canUseFullScreenIntent() && once(sp, "fsi")) {
+            Toast.makeText(this, "Allow full-screen alerts so follow-up alarms can ring", Toast.LENGTH_LONG).show();
+            try { startActivity(new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:" + getPackageName()))); } catch (Exception ignored) {}
         }
+    }
+
+    static boolean once(SharedPreferences sp, String k) {
+        int n = sp.getInt(k, 0);
+        if (n >= 2) return false;
+        sp.edit().putInt(k, n + 1).apply();
+        return true;
     }
 
     @Override
@@ -131,6 +178,17 @@ public class MainActivity extends Activity {
     class Bridge {
         @JavascriptInterface
         public void syncAlarms(String json) { Alarms.sync(MainActivity.this, json); }
+
+        @JavascriptInterface
+        public void callStarted(String leadId, String number) {
+            try { CallTracker.started(MainActivity.this, Long.parseLong(leadId), number); } catch (Exception ignored) {}
+        }
+
+        @JavascriptInterface
+        public void setToken(String token, String url, String anon, String uid) {
+            CallTracker.url = url; CallTracker.anon = anon; CallTracker.uid = uid;
+            CallTracker.token = token; CallTracker.tokenAt = System.currentTimeMillis();
+        }
 
         @JavascriptInterface
         public void saveFile(String name, String b64, String mime) {

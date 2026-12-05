@@ -515,6 +515,7 @@ async function exportAll(o = {}) {
       const rows = calls.filter((c) => byId[c.lead_id]).map((c) => { const l = byId[c.lead_id]; return {
         'Call date': dt(c.called_at), Name: l.name, Phone: l.phone, Agent: c.by ? c.by.full_name : c.agent_name || '', Outcome: STATUS[c.outcome] || c.outcome,
         Reason: c.reason || '', Temperature: c.temperature || '', 'Project discussed': c.project_other || (l.project || ''), 'What was discussed': c.note || '', 'Follow-up': dt(c.followup_at),
+        'Call length': c.duration_sec != null ? (c.duration_sec > 0 ? fmtDur(c.duration_sec) : 'Not connected') : '', Recording: c.recording_path ? 'Yes' : '',
       }; });
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Call history');
     }
@@ -545,7 +546,7 @@ async function openLead(l) {
     <button class="btn ghost block sm" id="logm">Log a call manually</button>
     ${isAdmin() ? `<label>Reassign to</label><select id="reas"><option value="">Unassigned</option>${S.agents.filter(isAgent).map((a) => `<option value="${a.id}" ${a.id === l.assigned_to ? 'selected' : ''}>${esc(a.full_name || a.email)}</option>`).join('')}</select>` : ''}
     <h2>History</h2>
-    ${(hist || []).length ? hist.map((c) => `<div class="hist"><b>${STATUS[c.outcome]}</b> ${c.temperature ? `<span class="pill ${c.temperature}">${c.temperature}</span>` : ''}<br>${c.note ? esc(c.note) + '<br>' : ''}<small>${fmt(c.called_at)} · ${esc(c.by ? c.by.full_name : (c.agent_name || 'Former agent'))}${c.followup_at ? ' · follow-up ' + fmt(c.followup_at) : ''}</small></div>`).join('') : '<div class="note">No calls yet</div>'}
+    ${(hist || []).length ? hist.map((c) => `<div class="hist"><b>${STATUS[c.outcome]}</b> ${c.temperature ? `<span class="pill ${c.temperature}">${c.temperature}</span>` : ''}<br>${c.note ? esc(c.note) + '<br>' : ''}<small>${fmt(c.called_at)} · ${esc(c.by ? c.by.full_name : (c.agent_name || 'Former agent'))}${c.duration_sec != null ? (c.duration_sec > 0 ? ' · 📞 ' + fmtDur(c.duration_sec) : ' · not connected') : ''}${c.followup_at ? ' · follow-up ' + fmt(c.followup_at) : ''}</small>${c.recording_path ? `<div style="margin-top:6px"><button class="btn ghost sm" data-play="${esc(c.recording_path)}">▶ Play recording</button></div>` : ((c.agent_id === S.profile.id || isAdmin()) && Date.now() - new Date(c.called_at).getTime() < 3 * 864e5 && c.duration_sec !== 0 ? `<div style="margin-top:6px"><button class="btn ghost sm" data-attach="${c.id}" data-lead="${l.id}">🎙 Add recording</button></div>` : '')}</div>`).join('') : '<div class="note">No calls yet</div>'}
     ${isAdmin() ? '<button class="btn red block sm" style="margin-top:12px" id="dl">🗑 Delete this lead</button>' : ''}
     <button class="btn ghost block" style="margin-top:12px" id="cl">Close</button>`);
   $('#cl').onclick = closeSheet;
@@ -566,11 +567,82 @@ async function openLead(l) {
   };
 }
 
+// ---------- call recordings (Android app) ----------
+const fmtDur = (x) => (x == null ? '' : `${Math.floor(x / 60)}:${String(x % 60).padStart(2, '0')}`);
+S.callRes = S.callRes || {};
+// the Android app asks for a fresh login token before it uploads a recording
+window.stSendToken = async () => {
+  try {
+    const { data } = await sb.auth.getSession();
+    const s = data && data.session;
+    if (s && inApp() && typeof STApp.setToken === 'function') STApp.setToken(s.access_token, CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY, s.user.id);
+  } catch (_) {}
+};
+// the Android app reports what happened on the call: stage call/looking/uploading/rec/norec/recfail/nocall/noperm
+window.stCallResult = (r) => {
+  if (!r || r.lead == null) return;
+  const id = String(r.lead);
+  S.callRes[id] = Object.assign(S.callRes[id] || {}, r);
+  renderCallInfo(id);
+};
+function renderCallInfo(id) {
+  const box = document.querySelector(`#cinfo[data-lead="${id}"]`);
+  if (!box) return;
+  const r = S.callRes[id];
+  const p = pending();
+  const tracking = inApp() && typeof STApp.callStarted === 'function' && p && String(p.lead.id) === id;
+  let t = '';
+  if (!r) t = tracking ? '⏳ Checking the call…' : '';
+  else if (r.stage === 'noperm') t = 'Allow "Call logs" for STR CRM in phone settings to track calls automatically';
+  else if (r.stage === 'nocall') t = 'This call was not found in the phone’s call log';
+  else if (r.duration === 0) t = '❌ Call not connected';
+  else if (r.duration > 0) {
+    t = `✅ Connected · ${fmtDur(r.duration)}`;
+    t += { looking: ' · 🎙 Looking for the recording…', uploading: ' · 🎙 Saving the recording…', rec: ' · 🎙 Recording saved', norec: ' · No recording found (is auto call recording on?)', recfail: ' · Recording could not be saved' }[r.stage] || '';
+  }
+  box.textContent = t;
+  if (r && r.duration === 0 && !document.querySelector('#oc .chip.on')) { const c = document.querySelector('#oc .chip[data-k="no_answer"]'); if (c) c.click(); }
+}
+async function playRecording(btn, path) {
+  btn.disabled = true;
+  const { data, error } = await sb.storage.from('call-recordings').createSignedUrl(path, 3600);
+  if (error) { btn.disabled = false; return toast(error.message); }
+  const a = document.createElement('audio');
+  a.controls = true; a.autoplay = true; a.src = data.signedUrl; a.style.width = '100%';
+  btn.replaceWith(a);
+}
+function attachRecording(callId, leadId) {
+  const inp = document.createElement('input');
+  inp.type = 'file'; inp.accept = 'audio/*';
+  inp.onchange = async () => {
+    const f = inp.files[0]; if (!f) return;
+    const ext = (f.name.split('.').pop() || 'm4a').toLowerCase().replace(/[^a-z0-9]/g, '') || 'm4a';
+    const path = `${S.profile.id}/${leadId}/${callId}-${Date.now()}.${ext}`;
+    toast('Uploading recording…');
+    const { error } = await sb.storage.from('call-recordings').upload(path, f, { contentType: f.type || 'audio/mpeg', upsert: true });
+    if (error) return toast(error.message);
+    const { error: e2 } = await sb.rpc('set_call_recording', { p_call: Number(callId), p_path: path });
+    if (e2) return toast(e2.message);
+    toast('🎙 Recording saved');
+    window.stOpenLead(leadId);
+  };
+  inp.click();
+}
+document.addEventListener('click', (e) => {
+  const p = e.target.closest('[data-play]');
+  if (p) return playRecording(p, p.dataset.play);
+  const a = e.target.closest('[data-attach]');
+  if (a) attachRecording(a.dataset.attach, a.dataset.lead);
+});
+
 // ---------- calling + outcome ----------
 const pending = () => { try { return JSON.parse(sessionStorage.getItem('pendingCall')); } catch { return null; } };
 
 function startCall(lead) {
   sessionStorage.setItem('pendingCall', JSON.stringify({ lead, at: Date.now() }));
+  delete S.callRes[String(lead.id)];
+  // Android app: track this call (duration from the call log, recording from the phone's recorder)
+  if (inApp() && typeof STApp.callStarted === 'function') { try { STApp.callStarted(String(lead.id), fullNum(lead)); window.stSendToken(); } catch (_) {} }
   window.location.href = 'tel:' + fullNum(lead);
 }
 
@@ -585,6 +657,7 @@ function openDisposition(lead) {
   const st = { outcome: '', temp: lead.temperature || 'cold', tempTouched: false };
   openSheet(`
     <h3>How did the call go?</h3><div class="note">${esc(lead.name || '')} · ${esc(lead.phone)}${lead.place ? ' · 📍 ' + esc(lead.place) : ''}</div>
+    <div id="cinfo" class="note" data-lead="${lead.id}" style="margin-top:4px;font-weight:600"></div>
     <label>Outcome</label><div class="chips" id="oc">${OUTCOMES.map((o) => `<button class="chip" data-k="${o.k}">${o.l}</button>`).join('')}</div>
     <label>Project discussed</label>${projectPicker('dp', lead.project)}
     <label>Lead temperature</label><div class="chips" id="tp">${['cold', 'warm', 'hot'].map((t) => `<button class="chip ${t} ${t === st.temp ? 'on' : ''}" data-k="${t}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}</div>
@@ -642,6 +715,7 @@ function openDisposition(lead) {
     after();
   };
   bindProjectPicker('dp');
+  renderCallInfo(String(lead.id));
   $('#sv').onclick = () => save(false);
   $('#sn').onclick = () => save(true);
   $('#sk').onclick = () => { sessionStorage.removeItem('pendingCall'); closeSheet(); };
@@ -684,6 +758,10 @@ async function viewDash(el) {
   ${ag.map((a) => { const x = agg(a.id); return `<tr><td>${esc(a.full_name || a.email)}</td><td>${x.total}</td><td>${x.new}</td><td><b>${((dsx.find((d) => d.agent_id === a.id) || {}).connected) || 0}</b></td><td>${x.interested}</td><td>${x.call_back}</td><td>${x.site_visit}</td><td>${x.booked}</td><td>${x.not_interested}</td><td>${x.hot}</td><td>${x.warm}</td></tr>`; }).join('')}</table></div>`;
   $('#bk').onclick = goBooked;
   if ($('#pap')) $('#pap').onclick = () => { S.tab = 'appr'; renderShell(); };
+  sb.rpc('recordings_usage').then(({ data }) => {
+    const u = data && data[0];
+    if (u) el.insertAdjacentHTML('beforeend', `<div class="note" style="margin-top:10px">🎙 Call recordings: ${u.files} saved · ${(Number(u.bytes) / 1048576).toFixed(0)} MB of the free 1 GB. Recordings older than 30 days are deleted automatically (site visit, negotiation and booked leads are kept).</div>`);
+  });
 }
 
 // ---------- Import (admin) ----------
@@ -1035,6 +1113,7 @@ async function viewDisposed(el) {
       <div style="margin-top:4px"><span class="pill cold">${STATUS[r.outcome]}</span> <b>${esc(r.reason || 'No reason given')}</b></div>
       ${r.note ? `<div class="note">${esc(r.note)}</div>` : ''}
       <div class="note">${esc(r.agent_name || '')} · ${fmt(r.called_at)}${r.verified_at ? ' · ✅ Verified' : ''}</div>
+      ${r.recording_path ? `<div style="margin-top:6px"><button class="btn ghost sm" data-play="${esc(r.recording_path)}">▶ Play recording${r.duration_sec ? ' (' + fmtDur(r.duration_sec) + ')' : ''}</button></div>` : (r.duration_sec != null ? `<div class="note">${r.duration_sec > 0 ? '📞 Call length ' + fmtDur(r.duration_sec) : '❌ Call not connected'}</div>` : '')}
       <div class="row" style="margin-top:6px">${r.verified_at ? '' : `<button class="btn ghost sm" data-v="${r.call_id}">✅ Mark verified</button>`}${r.lead_status === 'new' ? '' : `<button class="btn ghost sm" data-r="${r.lead_id}">↩ Re-open lead</button>`}</div></div>`).join('') : '<div class="empty">No disposed leads for this selection</div>';
     el.querySelectorAll('[data-v]').forEach((b) => (b.onclick = async () => { const { error: e } = await sb.rpc('verify_call', { p_id: Number(b.dataset.v) }); if (e) return toast(e.message); toast('Verified'); load(); }));
     el.querySelectorAll('[data-r]').forEach((b) => (b.onclick = async () => { if (!confirm('Put this lead back in the agent’s new queue?')) return; const { error: e } = await sb.rpc('reopen_lead', { p_lead: Number(b.dataset.r) }); if (e) return toast(e.message); toast('Lead re-opened'); load(); }));
