@@ -25,3 +25,17 @@ jobs:
           name: STR CRM for Android
           body: Download STR-CRM.apk on an Android phone and install it.
           files: STR-CRM.apk
+      - name: Publish for in-app updates (served by the CRM site)
+        run: |
+          VC=$(grep -oP "versionCode \K[0-9]+" android/app/build.gradle)
+          VN=$(grep -oP "versionName '\K[^']+" android/app/build.gradle)
+          mkdir -p public/app
+          cp STR-CRM.apk public/app/STR-CRM.apk
+          printf '{"versionCode": %s, "versionName": "%s", "url": "https://stand-tall-crm.standtallrealty.workers.dev/app/STR-CRM.apk", "force": true}\n' "$VC" "$VN" > public/app/version.json
+          cat public/app/version.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add public/app
+          git commit -m "Publish Android app $VN ($VC) for in-app update" || exit 0
+          git pull --rebase origin main
+          git push origin HEAD:main

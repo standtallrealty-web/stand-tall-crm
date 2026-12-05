@@ -83,18 +83,33 @@ public class MainActivity extends Activity {
         web.loadUrl(urlFor(getIntent()));
     }
 
+    boolean resumed;
+
     @Override
     protected void onResume() {
         super.onResume();
+        resumed = true;
         CallTracker.cur = this;
-        // just back from a call: don't open settings screens on top of the outcome form
-        if (CallTracker.prefs(this).getLong("lead", 0) == 0) setupStep();
+        // just back from a call: no update box or settings screens on top of the outcome form
+        if (CallTracker.prefs(this).getLong("lead", 0) == 0)
+            Updater.check(this, () -> { if (resumed) setupStep(); });
         CallTracker.maybeProcess(this);
+    }
+
+    @Override
+    protected void onPause() {
+        resumed = false;
+        super.onPause();
     }
 
     @Override
     protected void onDestroy() {
         if (CallTracker.cur == this) CallTracker.cur = null;
+        if (Updater.dialog != null) {
+            try { Updater.dialog.dismiss(); } catch (Exception ignored) {}
+            Updater.dialog = null;
+            Updater.busy = false;
+        }
         super.onDestroy();
     }
 
