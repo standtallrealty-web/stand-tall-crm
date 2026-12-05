@@ -83,8 +83,13 @@ async function understand(env, audio, L, projects) {
   if (!transcript) return { transcript: '', language, ai: null };
   // 2) read the call and fill the CRM
   const now = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true });
+  const days = [];
+  for (let i = 0; i < 8; i++) days.push(new Date(Date.now() + i * 864e5).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' }) + (i === 0 ? ' (today)' : i === 1 ? ' (tomorrow)' : ''));
   const sys = 'You fill in the CRM for Stand Tall Realty, a real estate consultancy in Pune, India, from the transcript of a phone call between our employee and a customer. ' +
-    'The call can be in Marathi, Hindi, English, Hinglish or any other language, and the transcript can contain speech-recognition mistakes, so use common sense. Always write in English. ' +
+    'The call can be in Marathi, Hindi, English, Hinglish or any other language. The transcript comes from speech recognition and has mistakes: Marathi is often written with Hindi spellings and words get split or misheard ' +
+    '(for example "रविवारी/अविवारी" = on Sunday, "सकाळी/सकारी" = in the morning, "वाजता/वास्ता/बजे" = o\'clock, "येतो/येईन/आतो/लाये तो/आऊंगा" = I will come, "उद्या/कल" = tomorrow, "परवा/परसों" = day after tomorrow). Use common sense to understand what was really said. ' +
+    'Everything you write must be in English, so the whole team can read it. ' +
+    'If the customer agrees to come for a site visit or to see the flat on some day or time, outcome MUST be site_visit and site_visit_at MUST be set. ' +
     'Return ONLY one JSON object with these keys: ' +
     '"outcome": one of interested, call_back, site_visit, negotiation, booked, no_answer, not_interested, wrong_number ' +
     '(site_visit = a visit was agreed or fixed; call_back = busy, asked to call later, will think or discuss with family; interested = interested but no visit fixed; negotiation = discussing price or final terms; booked = booking confirmed; no_answer = no real conversation happened, voicemail, switched off; wrong_number = wrong person or never enquired; not_interested = clearly not interested). ' +
@@ -93,8 +98,9 @@ async function understand(env, audio, L, projects) {
     '"note": 2 to 4 short lines in English with the main points: what the customer wants (BHK, budget, area, ready or under construction, timeline), what we promised (send details, call back) and any objection. No greetings. ' +
     '"site_visit_at": the date and time of an agreed site visit as ISO 8601 with +05:30, otherwise null. ' +
     '"followup_at": when we should call or message next, as ISO 8601 with +05:30 (a callback time they gave; "tomorrow" means tomorrow 11:00; for a site visit use 1 hour before the visit), otherwise null. ' +
-    '"project": the project discussed, copied exactly from the project list, otherwise null. "budget": like "70 lakh" or null. "bhk": like "2 BHK" or null. "language": the main language of the call in English. ' +
-    'Today is ' + now + ' (India time); turn words like today, tomorrow, Sunday, parso, udya, kal into real dates. Visits happen between 10 AM and 7:30 PM.';
+    '"project": the project discussed, copied exactly from the project list, otherwise null. "budget": like "70 lakh" or null. "bhk": like "2 BHK" or null. "language": the main language of the call in English (Marathi, Hindi, English, ...). ' +
+    '"transcript_en": the whole call translated into clear English, one line per sentence. ' +
+    'Now it is ' + now + ' (India time). The next days are: ' + days.join('; ') + '. A weekday name means the next such day from now (today, if that time today has not passed yet). Visits happen between 10 AM and 7:30 PM.';
   const user = 'Customer in CRM: ' + JSON.stringify({ name: L.name || null, enquired_for: L.project || null, status: L.status || null, budget: L.budget || null, area: L.place || null, previous_note: L.last_note || null }) +
     '\nProject list: ' + JSON.stringify(names) + '\nTranscript (' + (language || 'unknown language') + '):\n' + transcript.slice(0, 12000);
   const raw = await runLlm(env, sys, user);
@@ -106,7 +112,7 @@ async function runLlm(env, sys, user) {
   let last = '';
   for (const m of LLMS) {
     try {
-      const r = await env.AI.run(m, { messages: [{ role: 'system', content: sys }, { role: 'user', content: user }], max_tokens: 800, temperature: 0.1 });
+      const r = await env.AI.run(m, { messages: [{ role: 'system', content: sys }, { role: 'user', content: user }], max_tokens: 2000, temperature: 0.1 });
       let t = typeof r === 'string' ? r : (r && (r.response ?? (r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content)));
       if (t && typeof t !== 'string') t = JSON.stringify(t);
       if (t && parseJson(t)) return t;
@@ -146,5 +152,6 @@ function clean(o, names, language) {
     budget: s(o.budget, 60),
     bhk: s(o.bhk, 40),
     language: s(o.language, 40) || language || null,
+    transcript_en: s(Array.isArray(o.transcript_en) ? o.transcript_en.join('\n') : o.transcript_en, 8000),
   };
 }
