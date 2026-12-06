@@ -92,7 +92,7 @@ async function understand(env, audio, L, projects) {
 async function readCall(env, transcript, language, L, names) {
   const now = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true });
   const days = [];
-  for (let i = 0; i < 8; i++) days.push(new Date(Date.now() + i * 864e5).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' }) + (i === 0 ? ' (today)' : i === 1 ? ' (tomorrow)' : ''));
+  for (let i = 0; i < 8; i++) days.push(new Date(Date.now() + i * 864e5).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' }) + (i === 0 ? ' (today)' : i === 1 ? ' (tomorrow)' : i === 2 ? ' (day after tomorrow)' : ''));
   const past = [];
   for (let i = 1; i <= 7; i++) past.push(new Date(Date.now() - i * 864e5).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' }) + (i === 1 ? ' (yesterday)' : ''));
   const sys = 'You fill in the CRM for Stand Tall Realty, a real estate consultancy in Pune, India, from the transcript of a phone call between our employee and a customer. ' +

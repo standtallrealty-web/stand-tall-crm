@@ -396,64 +396,112 @@ function showCallCard(l, fromQueue) {
 }
 
 // ---------- Leads list ----------
+const ACTIVE_STATUSES = ['interested', 'call_back', 'site_visit', 'visit_done', 'negotiation', 'booked', 'no_answer'];
+const LEAD_SORTS = {
+  new: ['Newest first', [['created_at', { ascending: false }], ['id', { ascending: false }]]],
+  old: ['Oldest first', [['created_at', { ascending: true }], ['id', { ascending: true }]]],
+  fu: ['Next follow-up', [['next_followup', { ascending: true, nullsFirst: false }], ['id', { ascending: true }]]],
+  called: ['Recently called', [['last_called_at', { ascending: false, nullsFirst: false }], ['id', { ascending: false }]]],
+  stale: ['Called long ago', [['last_called_at', { ascending: true, nullsFirst: true }], ['id', { ascending: true }]]],
+  az: ['Name A–Z', [['name', { ascending: true }], ['id', { ascending: true }]]],
+};
+const getPref = (k, d) => { try { return localStorage.getItem(k) || d; } catch (_) { return d; } };
+const setPref = (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} };
 async function viewLeads(el) {
-  const f = { q: '', status: S.preset || '', temp: '', agent: '', batch: '' };
+  const defStatus = isAdmin() ? 'all' : 'active';
+  const sortPref = getPref('leadSort', 'new');
+  const f = { q: '', status: S.preset || defStatus, temp: '', agent: '', batch: '', project: '', fu: '', added: '', sort: LEAD_SORTS[sortPref] ? sortPref : 'new' };
   S.preset = null;
+  const chips = [['active', 'Active'], ['all', 'All'], ['new', 'Not called yet'], ['interested', 'Interested'], ['site_visit', 'Visit booked'], ['visit_done', '🏠 Visit done'], ['negotiation', 'Negotiation'], ['booked', '✅ Booked'], ['call_back', 'Call back']];
   el.innerHTML = `
   <button class="btn gold block sm" id="addl" style="margin-bottom:8px">＋ Add lead</button>
   <input id="q" type="text" placeholder="Search name, phone or society">
-  <div class="chips" id="qc" style="margin-top:8px">${[['', isAdmin() ? 'All' : 'Active'], ['interested', 'Interested'], ['site_visit', 'Visit booked'], ['visit_done', '🏠 Visit done'], ['negotiation', 'Negotiation'], ['booked', '✅ Booked'], ['call_back', 'Call back']].map(([k, v]) => `<button class="chip" data-k="${k}">${v}</button>`).join('')}</div>
+  <div class="chips" id="qc" style="margin-top:8px">${chips.map(([k, v]) => `<button class="chip" data-k="${k}">${v}</button>`).join('')}</div>
   <div class="row" style="margin-top:8px">
-    <select id="fs"><option value="">${isAdmin() ? 'All status' : 'Active leads'}</option>${Object.entries(STATUS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
-    <select id="ft"><option value="">All temp</option><option>hot</option><option>warm</option><option>cold</option></select>
+    <select id="fs"><option value="active">Active leads</option><option value="all">All leads</option>${Object.entries(STATUS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
+    <select id="ft"><option value="">All temperatures</option><option value="hot">Hot</option><option value="warm">Warm</option><option value="cold">Cold</option></select>
+  </div>
+  <div class="row" style="margin-top:8px">
+    <select id="fo">${Object.entries(LEAD_SORTS).map(([k, [l]]) => `<option value="${k}">↕ ${l}</option>`).join('')}</select>
+    <select id="fp"><option value="">All projects</option></select>
+  </div>
+  <div class="row" style="margin-top:8px">
+    <select id="ff"><option value="">Any follow-up</option><option value="overdue">Follow-up overdue</option><option value="today">Follow-up today</option><option value="week">Follow-up next 7 days</option><option value="none">No follow-up set</option></select>
+    <select id="fd"><option value="">Added any time</option><option value="today">Added today</option><option value="7">Added last 7 days</option><option value="30">Added last 30 days</option></select>
   </div>
   ${isAdmin() ? `<select id="fa" style="margin-top:8px"><option value="">All agents</option><option value="none">Unassigned</option>${S.agents.filter(isAgent).map((a) => `<option value="${a.id}">${esc(a.full_name || a.email)}</option>`).join('')}</select>
   <select id="fb" style="margin-top:8px"><option value="">All upload batches</option></select>
   <div class="row" style="margin-top:8px"><button class="btn ghost sm" id="exp">⬇ Export to Excel</button><button class="btn red sm" id="delall">🗑 Delete listed leads</button></div>` : ''}
-  <div id="list" style="margin-top:10px"></div><button class="btn ghost block" id="more" style="display:none">Load more</button>`;
+  <div class="note" id="cnt" style="margin-top:10px"></div>
+  <div id="list" style="margin-top:6px"></div><button class="btn ghost block" id="more" style="display:none">Load more</button>`;
   let page = 0, all = [];
+  const filtered = () => Boolean(f.q || f.status !== defStatus || f.temp || f.agent || f.batch || f.project || f.fu || f.added);
   const filt = (q) => {
     if (f.batch) q = q.eq('batch', f.batch);
     if (f.q) { const t = f.q.replace(/[,()]/g, ' '); q = q.or(`name.ilike.%${t}%,place.ilike.%${t}%,phone_norm.ilike.%${t.replace(/\D/g, '') || t}%`); }
-    if (f.status) q = q.eq('status', f.status);
-    else if (!isAdmin()) q = q.in('status', ['interested', 'call_back', 'site_visit', 'visit_done', 'negotiation', 'booked', 'no_answer']);
+    if (f.status === 'active') q = q.in('status', ACTIVE_STATUSES);
+    else if (f.status && f.status !== 'all') q = q.eq('status', f.status);
     if (f.temp) q = q.eq('temperature', f.temp);
+    if (f.project) q = q.ilike('project', `%${f.project}%`);
+    const now = new Date();
+    if (f.fu === 'overdue') q = q.lt('next_followup', now.toISOString());
+    else if (f.fu === 'today') q = q.gte('next_followup', startOfToday().toISOString()).lte('next_followup', endOfToday().toISOString());
+    else if (f.fu === 'week') q = q.gte('next_followup', now.toISOString()).lte('next_followup', new Date(now.getTime() + 7 * 864e5).toISOString());
+    else if (f.fu === 'none') q = q.is('next_followup', null);
+    if (f.added === 'today') q = q.gte('created_at', startOfToday().toISOString());
+    else if (f.added) q = q.gte('created_at', new Date(now.getTime() - Number(f.added) * 864e5).toISOString());
     if (f.agent === 'none') q = q.is('assigned_to', null);
     else if (f.agent) q = q.eq('assigned_to', f.agent);
     return q;
   };
-  const query = (from, to) => filt(sb.from('leads').select(LEAD_SELECT).order('id').range(from, to));
+  const query = (from, to) => LEAD_SORTS[f.sort][1].reduce((q, [c, o]) => q.order(c, o), filt(sb.from('leads').select(LEAD_SELECT, { count: 'exact' }))).range(from, to);
   const load = async (reset) => {
     if (reset) { page = 0; all = []; $('#list').innerHTML = '<div class="empty">Loading…</div>'; }
-    const { data, error } = await query(page * PAGE, page * PAGE + PAGE - 1);
+    const { data, error, count } = await query(page * PAGE, page * PAGE + PAGE - 1);
     if (error) return toast(error.message);
     all = all.concat(data);
     $('#list').innerHTML = all.length ? all.map(leadCard).join('') : '<div class="empty">No leads found</div>';
     bindLeadCards($('#list'), all);
     $('#more').style.display = data.length === PAGE ? 'block' : 'none';
+    if (typeof count === 'number') $('#cnt').innerHTML = `<b>${count}</b> lead${count === 1 ? '' : 's'}${filtered() ? ' · <a href="#" id="clr" style="color:#0f766e;font-weight:600">Clear filters</a>' : ''}`;
+    if ($('#clr')) $('#clr').onclick = (e) => { e.preventDefault(); clearAll(); };
     page++;
   };
+  const syncUi = () => {
+    $('#fs').value = f.status; $('#ft').value = f.temp; $('#fo').value = f.sort; $('#fp').value = f.project; $('#ff').value = f.fu; $('#fd').value = f.added;
+    if ($('#fa')) $('#fa').value = f.agent;
+    if ($('#fb')) $('#fb').value = f.batch;
+    document.querySelectorAll('#qc .chip').forEach((c) => c.classList.toggle('on', c.dataset.k === f.status));
+  };
+  const clearAll = () => { Object.assign(f, { q: '', status: defStatus, temp: '', agent: '', batch: '', project: '', fu: '', added: '' }); $('#q').value = ''; syncUi(); load(true); };
   $('#more').onclick = () => load(false);
   let t;
   $('#q').oninput = (e) => { clearTimeout(t); t = setTimeout(() => { f.q = e.target.value.trim(); load(true); }, 350); };
-  const syncChips = () => { $('#fs').value = f.status; document.querySelectorAll('#qc .chip').forEach((c) => c.classList.toggle('on', c.dataset.k === f.status)); };
-  $('#fs').onchange = (e) => { f.status = e.target.value; syncChips(); load(true); };
-  document.querySelectorAll('#qc .chip').forEach((c) => (c.onclick = () => { f.status = c.dataset.k; syncChips(); load(true); }));
-  syncChips();
-  $('#ft').onchange = (e) => { f.temp = e.target.value; load(true); };
+  const bind = (id, key, after) => { $(id).onchange = (e) => { f[key] = e.target.value; if (after) after(); syncUi(); load(true); }; };
+  bind('#fs', 'status'); bind('#ft', 'temp'); bind('#fp', 'project'); bind('#ff', 'fu'); bind('#fd', 'added');
+  bind('#fo', 'sort', () => setPref('leadSort', f.sort));
+  document.querySelectorAll('#qc .chip').forEach((c) => (c.onclick = () => { f.status = c.dataset.k; syncUi(); load(true); }));
+  // project list: every project name found on these leads ("ARV / Divinity" counts for both)
+  sb.from('leads').select('project').not('project', 'is', null).limit(5000).then(({ data }) => {
+    const names = [...new Set((data || []).flatMap((x) => String(x.project).split('/').map((n) => n.trim())).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    $('#fp').insertAdjacentHTML('beforeend', names.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join(''));
+    $('#fp').value = f.project;
+  });
+  syncUi();
   if (isAdmin()) {
-    $('#fa').onchange = (e) => { f.agent = e.target.value; load(true); };
+    bind('#fa', 'agent');
     $('#exp').onclick = openExport;
-    $('#fb').onchange = (e) => { f.batch = e.target.value; load(true); };
+    bind('#fb', 'batch');
     sb.from('leads').select('batch').not('batch', 'is', null).limit(5000).then(({ data }) => {
       const names = [...new Set((data || []).map((x) => x.batch))].sort();
       $('#fb').insertAdjacentHTML('beforeend', names.map((b) => `<option value="${esc(b)}">${esc(b)}</option>`).join(''));
+      $('#fb').value = f.batch;
     });
     $('#delall').onclick = async () => {
       const { count, error: ce } = await filt(sb.from('leads').select('id', { count: 'exact', head: true }));
       if (ce) return toast(ce.message);
       if (!count) return toast('No leads to delete');
-      const hasFilter = f.q || f.status || f.temp || f.agent || f.batch;
+      const hasFilter = f.q || (f.status && f.status !== 'all') || f.temp || f.agent || f.batch || f.project || f.fu || f.added;
       const word = window.prompt(`This will permanently delete ${count} lead(s)${hasFilter ? ' matching your current filters' : ' (ALL leads in the CRM!)'} together with their call history.\n\nType DELETE to confirm.`);
       if (word !== 'DELETE') return toast('Cancelled');
       const { error } = await filt(sb.from('leads').delete());
