@@ -200,6 +200,9 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public String pendingResults() { return CallTracker.takeRecent(); }
+
+        @JavascriptInterface
         public void setToken(String token, String url, String anon, String uid) {
             CallTracker.url = url; CallTracker.anon = anon; CallTracker.uid = uid;
             CallTracker.token = token; CallTracker.tokenAt = System.currentTimeMillis();

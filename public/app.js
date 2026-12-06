@@ -589,11 +589,35 @@ window.stSendToken = async () => {
 window.stCallResult = (r) => {
   if (!r || r.lead == null) return;
   const id = String(r.lead);
-  S.callRes[id] = Object.assign(S.callRes[id] || {}, r);
+  const st = (S.callRes[id] = S.callRes[id] || {});
+  if (r.aiNative) st.aiNative = true; // app 2.4+: the phone sends the recording to the AI itself, right after the call
+  if (r.stage === 'ai_working') { if (st.aiState !== 'done') st.aiState = 'working'; }
+  else if (r.stage === 'ai') { st.ai = r.ai || null; st.transcript = r.transcript || ''; st.aiState = r.ai ? 'done' : 'none'; }
+  else if (r.stage === 'ai_fail') { if (st.aiState !== 'done') st.aiState = 'fail'; }
+  else Object.assign(st, r);
   renderCallInfo(id);
-  // AI notes only for real conversations (15 seconds or more) to save the free daily AI allowance
-  if (r.stage === 'rec' && r.path && (S.callRes[id].duration || 0) >= 15) runAi(id, r.path);
+  if (r.stage === 'ai') applyAi(id);
+  // older apps: AI notes only for real conversations (15 seconds or more) to save the free daily AI allowance
+  if (r.stage === 'rec' && r.path && !st.aiNative && (st.duration || 0) >= 15) runAi(id, r.path);
+  maybeTranslate(id);
 };
+// messages the app sent while this page was busy or in the background
+function replayNative() {
+  if (!inApp() || typeof STApp.pendingResults !== 'function') return;
+  try { JSON.parse(STApp.pendingResults() || '[]').forEach((r) => window.stCallResult(r)); } catch (_) {}
+}
+// after the notes are on screen: the whole call in English, saved to the history in the background
+function maybeTranslate(id) {
+  const st = S.callRes[id];
+  if (!st || st.trStarted || !st.ai || !st.transcript || st.stage !== 'rec' || !st.path) return;
+  st.trStarted = true;
+  translateCall(st.path, st.transcript, st.ai).catch(() => {});
+}
+async function translateCall(path, transcript, ai) {
+  const { data } = await sb.auth.getSession();
+  const token = data && data.session && data.session.access_token;
+  await fetch('/api/translate-call', { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify({ path, transcript, ai }) });
+}
 function renderCallInfo(id) {
   const box = document.querySelector(`#cinfo[data-lead="${id}"]`);
   if (!box) return;
@@ -644,6 +668,7 @@ async function runAi(id, path, blob) {
     const res = await aiAnalyze(blob, id, path);
     st.ai = res.ai; st.transcript = res.transcript;
     st.aiState = res.ai ? 'done' : 'none';
+    maybeTranslate(id);
   } catch (e) {
     st.aiState = 'fail'; st.aiErr = e.message;
   }
@@ -699,7 +724,11 @@ function attachRecording(callId, leadId) {
     const { error: e2 } = await sb.rpc('set_call_recording', { p_call: Number(callId), p_path: path });
     if (e2) return toast(e2.message);
     toast('🎙 Recording saved. 🤖 AI is reading the call…');
-    try { await aiAnalyze(f, leadId, path); toast('🤖 AI notes added'); } catch (e) { toast('AI notes not available: ' + e.message); }
+    try {
+      const res = await aiAnalyze(f, leadId, path);
+      toast('🤖 AI notes added');
+      if (res.ai && res.transcript) translateCall(path, res.transcript, res.ai).catch(() => {});
+    } catch (e) { toast('AI notes not available: ' + e.message); }
     window.stOpenLead(leadId);
   };
   inp.click();
@@ -792,6 +821,7 @@ function openDisposition(lead) {
     after();
   };
   bindProjectPicker('dp');
+  replayNative();
   renderCallInfo(String(lead.id));
   applyAi(String(lead.id));
   $('#sv').onclick = () => save(false);

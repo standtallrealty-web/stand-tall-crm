@@ -16,7 +16,9 @@ import android.os.Build;
 import android.os.Environment;
 import android.provider.CallLog;
 import android.provider.MediaStore;
+import android.util.Base64;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
@@ -27,6 +29,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.net.URLEncoder;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
@@ -61,7 +64,8 @@ class CallTracker {
     static String last10(String d) { return d.length() > 10 ? d.substring(d.length() - 10) : d; }
 
     static void started(Context c, long lead, String number) {
-        prefs(c).edit().putLong("lead", lead).putString("num", digits(number)).putLong("start", System.currentTimeMillis()).apply();
+        prefs(c).edit().putLong("lead", lead).putString("num", digits(number)).putLong("start", System.currentTimeMillis()).commit();
+        maybeProcess(c); // works in the background while the call is on
     }
 
     static void clear(Context c, long start) {
@@ -75,14 +79,17 @@ class CallTracker {
         final String num = p.getString("num", "");
         if (lead == 0 || running) return;
         long age = System.currentTimeMillis() - start;
-        if (age < 3000) return; // the dialer is just opening
         if (age > 6 * 3600_000L) { clear(c, start); return; }
         running = true;
         final Context app = c.getApplicationContext();
         new Thread(() -> {
             try { process(app, lead, start, num); }
             catch (Throwable t) { send(lead, "recfail", null, null, String.valueOf(t.getMessage())); }
-            finally { running = false; }
+            finally {
+                running = false;
+                // a newer call was started while this one was being tracked
+                if (prefs(app).getLong("start", 0) != start && prefs(app).getLong("lead", 0) != 0) maybeProcess(app);
+            }
         }).start();
     }
 
@@ -99,7 +106,7 @@ class CallTracker {
             if (prefs(c).getLong("start", 0) != start) return; // a newer call was started
             call = findCall(c, num, start);
             if (call != null) break;
-            Thread.sleep(3000);
+            Thread.sleep(1500);
         }
         if (call == null) { clear(c, start); send(lead, "nocall", null, null, null); return; }
         clear(c, start);
@@ -120,10 +127,10 @@ class CallTracker {
                 if (r.key().equals(lastKey) && r.size == lastSize && r.size > 0) { rec = r; break; }
                 lastKey = r.key();
                 lastSize = r.size;
-                Thread.sleep(1500);
+                Thread.sleep(1000);
                 continue;
             }
-            Thread.sleep(3000);
+            Thread.sleep(1500);
         }
         if (rec == null) { send(lead, "norec", null, null, null); return; }
 
@@ -143,15 +150,80 @@ class CallTracker {
         }
         small.delete();
         if (!fetchToken() || uid == null) { send(lead, "recfail", null, null, "not signed in"); return; }
-        String path = uid + "/" + lead + "/" + call[0] + "." + ext;
-        boolean up = false;
-        for (int i = 0; i < 3 && !up; i++) {
-            up = upload(path, body, mime);
-            if (!up) Thread.sleep(4000);
+        final String path = uid + "/" + lead + "/" + call[0] + "." + ext;
+        final byte[] fBody = body;
+        final String fMime = mime;
+        final boolean[] up = {false};
+        Thread uploader = new Thread(() -> {
+            for (int i = 0; i < 3 && !up[0]; i++) {
+                up[0] = upload(path, fBody, fMime);
+                if (!up[0]) try { Thread.sleep(3000); } catch (InterruptedException ignored) {}
+            }
+        });
+        uploader.start();
+        JSONObject ai = null;
+        if (dur >= 15) { // AI notes only for real conversations
+            send(lead, "ai_working", null, null, null);
+            ai = analyze(lead, path, body);
+            if (ai != null) {
+                JSONObject x = new JSONObject();
+                x.put("ai", ai.opt("ai"));
+                x.put("transcript", ai.optString("transcript", ""));
+                send(lead, "ai", null, null, null, x);
+            } else send(lead, "ai_fail", null, null, null);
         }
-        if (!up) { send(lead, "recfail", null, null, "upload failed"); return; }
+        uploader.join(180_000);
+        if (!up[0]) { send(lead, "recfail", null, null, "upload failed"); return; }
         pushMeta(lead, start, dur, path);
+        if (ai != null && ai.opt("ai") instanceof JSONObject) pushAi(path, ai.optString("transcript", ""), ai.getJSONObject("ai"));
         send(lead, "rec", null, path, null);
+    }
+
+    /** Sends the recording to the CRM's AI (speech to text in any language + notes). */
+    static JSONObject analyze(long lead, String path, byte[] body) {
+        if (!fetchToken()) return null;
+        try {
+            byte[] payload = Base64.encodeToString(body, Base64.NO_WRAP).getBytes("UTF-8");
+            HttpURLConnection h = (HttpURLConnection) new URL(MainActivity.BASE + "api/analyze-call?lead=" + lead + "&path=" + URLEncoder.encode(path, "UTF-8")).openConnection();
+            h.setRequestMethod("POST");
+            h.setDoOutput(true);
+            h.setConnectTimeout(15000);
+            h.setReadTimeout(120000);
+            h.setRequestProperty("Authorization", "Bearer " + token);
+            h.setRequestProperty("Content-Type", "text/plain");
+            h.setFixedLengthStreamingMode(payload.length);
+            try (OutputStream o = h.getOutputStream()) { o.write(payload); }
+            int code = h.getResponseCode();
+            String resp = new String(readAll(code < 400 ? h.getInputStream() : h.getErrorStream()), "UTF-8");
+            h.disconnect();
+            JSONObject j = new JSONObject(resp);
+            return code == 200 && !j.has("error") ? j : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    static void pushAi(String path, String transcript, JSONObject ai) {
+        if (!fetchToken() || url == null) return;
+        try {
+            JSONObject j = new JSONObject();
+            j.put("p_path", path);
+            j.put("p_transcript", transcript);
+            j.put("p_ai", ai);
+            byte[] body = j.toString().getBytes("UTF-8");
+            HttpURLConnection h = (HttpURLConnection) new URL(url + "/rest/v1/rpc/push_call_ai").openConnection();
+            h.setRequestMethod("POST");
+            h.setDoOutput(true);
+            h.setConnectTimeout(15000);
+            h.setReadTimeout(30000);
+            h.setRequestProperty("Authorization", "Bearer " + token);
+            h.setRequestProperty("apikey", anon);
+            h.setRequestProperty("Content-Type", "application/json");
+            h.setFixedLengthStreamingMode(body.length);
+            try (OutputStream o = h.getOutputStream()) { o.write(body); }
+            h.getResponseCode();
+            h.disconnect();
+        } catch (Exception ignored) {}
     }
 
     // ---------- call log ----------
@@ -548,21 +620,41 @@ class CallTracker {
         }
     }
 
-    /** Tells the open outcome form what happened (connected, recording saved, ...). */
-    static void send(long lead, String stage, Integer dur, String path, String msg) {
-        MainActivity a = cur;
-        if (a == null) return;
+    static final ArrayList<String> recent = new ArrayList<>();
+
+    static void send(long lead, String stage, Integer dur, String path, String msg) { send(lead, stage, dur, path, msg, null); }
+
+    /** Tells the outcome form what happened (connected, recording saved, AI notes ...). */
+    static void send(long lead, String stage, Integer dur, String path, String msg, JSONObject extra) {
         try {
-            JSONObject j = new JSONObject();
+            JSONObject j = extra != null ? new JSONObject(extra.toString()) : new JSONObject();
             j.put("lead", lead);
             j.put("stage", stage);
+            j.put("aiNative", true);
             if (dur != null) j.put("duration", dur);
             if (path != null) j.put("path", path);
             if (msg != null) j.put("msg", msg);
             final String js = "window.stCallResult && window.stCallResult(" + j + ")";
-            a.runOnUiThread(() -> {
+            synchronized (recent) {
+                recent.add(j.toString());
+                while (recent.size() > 30) recent.remove(0);
+            }
+            MainActivity a = cur;
+            if (a != null) a.runOnUiThread(() -> {
                 try { a.web.evaluateJavascript(js, null); } catch (Exception ignored) {}
             });
         } catch (Exception ignored) {}
+    }
+
+    /** Messages since the page last asked (the page replays them when the outcome form opens). */
+    static String takeRecent() {
+        synchronized (recent) {
+            JSONArray a = new JSONArray();
+            for (String r : recent) {
+                try { a.put(new JSONObject(r)); } catch (Exception ignored) {}
+            }
+            recent.clear();
+            return a.toString();
+        }
     }
 }

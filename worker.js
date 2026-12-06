@@ -12,6 +12,7 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (url.pathname === '/api/analyze-call' && req.method === 'POST') return analyzeCall(req, env, url);
+    if (url.pathname === '/api/translate-call' && req.method === 'POST') return translateCall(req, env);
     if (url.pathname === '/api/ai-health') return health(req, env, url);
     return env.ASSETS.fetch(req);
   },
@@ -99,27 +100,49 @@ async function understand(env, audio, L, projects) {
     '"site_visit_at": the date and time of an agreed site visit as ISO 8601 with +05:30, otherwise null. ' +
     '"followup_at": when we should call or message next, as ISO 8601 with +05:30 (a callback time they gave; "tomorrow" means tomorrow 11:00; for a site visit use 1 hour before the visit), otherwise null. ' +
     '"project": the project discussed, copied exactly from the project list, otherwise null. "budget": like "70 lakh" or null. "bhk": like "2 BHK" or null. "language": the main language of the call in English (Marathi, Hindi, English, ...). ' +
-    '"transcript_en": the whole call translated into clear English, one line per sentence. ' +
     'Now it is ' + now + ' (India time). The next days are: ' + days.join('; ') + '. A weekday name means the next such day from now (today, if that time today has not passed yet). Visits happen between 10 AM and 7:30 PM.';
   const user = 'Customer in CRM: ' + JSON.stringify({ name: L.name || null, enquired_for: L.project || null, status: L.status || null, budget: L.budget || null, area: L.place || null, previous_note: L.last_note || null }) +
     '\nProject list: ' + JSON.stringify(names) + '\nTranscript (' + (language || 'unknown language') + '):\n' + transcript.slice(0, 12000);
-  const raw = await runLlm(env, sys, user);
+  const raw = await runLlm(env, sys, user, 600);
   const ai = clean(parseJson(raw), names, language);
   return { transcript, language, ai };
 }
 
-async function runLlm(env, sys, user) {
+async function runLlm(env, sys, user, maxTokens = 600, wantJson = true) {
   let last = '';
   for (const m of LLMS) {
     try {
-      const r = await env.AI.run(m, { messages: [{ role: 'system', content: sys }, { role: 'user', content: user }], max_tokens: 2000, temperature: 0.1 });
+      const r = await env.AI.run(m, { messages: [{ role: 'system', content: sys }, { role: 'user', content: user }], max_tokens: maxTokens, temperature: 0.1 });
       let t = typeof r === 'string' ? r : (r && (r.response ?? (r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content)));
       if (t && typeof t !== 'string') t = JSON.stringify(t);
-      if (t && parseJson(t)) return t;
+      if (t && (!wantJson || parseJson(t))) return t;
       last = t || last;
     } catch (e) { last = String(e); }
   }
   return last;
+}
+
+// second step, after the notes are already on screen: the whole call in English for the history
+async function translateCall(req, env) {
+  try {
+    const token = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
+    if (!token) return json({ error: 'not signed in' }, 401);
+    try { await sb('/auth/v1/user', token); } catch (_) { return json({ error: 'not signed in' }, 401); }
+    const b = await req.json();
+    const transcript = String(b.transcript || '').slice(0, 12000);
+    if (!transcript) return json({ error: 'no transcript' }, 400);
+    const sys = 'Translate this phone call between a Pune real estate agent and a customer into clear, simple English, one line per sentence. ' +
+      'It comes from speech recognition and may be Marathi, Hindi, Hinglish or another language, often with Marathi written in Hindi spellings and misheard words: write what was really meant. ' +
+      'Return only the English lines, nothing else.';
+    const en = String(await runLlm(env, sys, transcript, 1800, false) || '').trim().slice(0, 8000);
+    const ai = Object.assign({}, b.ai || {}, { transcript_en: en || null });
+    if (b.path) {
+      try { await sb('/rest/v1/rpc/push_call_ai', token, { method: 'POST', body: JSON.stringify({ p_path: b.path, p_transcript: transcript, p_ai: ai }) }); } catch (_) {}
+    }
+    return json({ ok: true, transcript_en: en });
+  } catch (e) {
+    return json({ error: String((e && e.message) || e) }, 500);
+  }
 }
 
 function parseJson(t) {
