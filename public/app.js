@@ -408,7 +408,8 @@ const LEAD_SORTS = {
 const getPref = (k, d) => { try { return localStorage.getItem(k) || d; } catch (_) { return d; } };
 const setPref = (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} };
 async function viewLeads(el) {
-  const defStatus = isAdmin() ? 'all' : 'active';
+  const savedView = getPref('leadView', '');
+  const defStatus = ['active', 'all'].includes(savedView) ? savedView : (isAdmin() ? 'all' : 'active');
   const sortPref = getPref('leadSort', 'new');
   const f = { q: '', status: S.preset || defStatus, temp: '', agent: '', batch: '', project: '', fu: '', added: '', sort: LEAD_SORTS[sortPref] ? sortPref : 'new' };
   S.preset = null;
@@ -478,9 +479,10 @@ async function viewLeads(el) {
   let t;
   $('#q').oninput = (e) => { clearTimeout(t); t = setTimeout(() => { f.q = e.target.value.trim(); load(true); }, 350); };
   const bind = (id, key, after) => { $(id).onchange = (e) => { f[key] = e.target.value; if (after) after(); syncUi(); load(true); }; };
-  bind('#fs', 'status'); bind('#ft', 'temp'); bind('#fp', 'project'); bind('#ff', 'fu'); bind('#fd', 'added');
+  const rememberView = () => { if (['active', 'all'].includes(f.status)) setPref('leadView', f.status); };
+  bind('#fs', 'status', rememberView); bind('#ft', 'temp'); bind('#fp', 'project'); bind('#ff', 'fu'); bind('#fd', 'added');
   bind('#fo', 'sort', () => setPref('leadSort', f.sort));
-  document.querySelectorAll('#qc .chip').forEach((c) => (c.onclick = () => { f.status = c.dataset.k; syncUi(); load(true); }));
+  document.querySelectorAll('#qc .chip').forEach((c) => (c.onclick = () => { f.status = c.dataset.k; rememberView(); syncUi(); load(true); }));
   // project list: every project name found on these leads ("ARV / Divinity" counts for both)
   sb.from('leads').select('project').not('project', 'is', null).limit(5000).then(({ data }) => {
     const names = [...new Set((data || []).flatMap((x) => String(x.project).split('/').map((n) => n.trim())).filter(Boolean))].sort((a, b) => a.localeCompare(b));
