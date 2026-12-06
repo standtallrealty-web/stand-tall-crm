@@ -38,7 +38,7 @@ async function analyzeCall(req, env, url) {
     if (!audio || audio.length < 500) return json({ error: 'no audio' }, 400);
     if (audio.length > 30000000) return json({ error: 'recording too long' }, 413);
     const [leads, projects] = await Promise.all([
-      lead ? sb('/rest/v1/leads?id=eq.' + lead + '&select=name,project,status,budget,last_note,place', token).catch(() => []) : [],
+      lead ? sb('/rest/v1/leads?id=eq.' + lead + '&select=name,project,status,budget,last_note,place,visit_done_at', token).catch(() => []) : [],
       sb('/rest/v1/projects?active=eq.true&select=name,category,location', token).catch(() => []),
     ]);
     const res = await understand(env, audio, (leads || [])[0] || {}, projects || []);
@@ -59,7 +59,7 @@ async function health(req, env, url) {
   if (hex !== HEALTH_HASH) return json({ error: 'forbidden' }, 403);
   const testProjects = [{ name: 'Arv Regalia' }, { name: 'Divinity' }, { name: 'Raheja Sterling 2 BHK' }, { name: 'Code Name Superstar' }];
   const text = url.searchParams.get('text');
-  if (text) return json({ ok: true, ai: await readCall(env, text, url.searchParams.get('lang') || '', { name: 'Test customer', project: 'Arv Regalia', status: url.searchParams.get('status') || 'site_visit' }, testProjects.map((p) => p.name)) });
+  if (text) return json({ ok: true, ai: await readCall(env, text, url.searchParams.get('lang') || '', { name: 'Test customer', project: 'Arv Regalia', status: url.searchParams.get('status') || 'site_visit', visit_done_at: url.searchParams.get('visited') || null }, testProjects.map((p) => p.name)) });
   const audioUrl = url.searchParams.get('audio_url');
   if (!audioUrl) {
     const r = await runLlm(env, 'Reply with the JSON {"ok": true}.', 'Test');
@@ -101,7 +101,7 @@ async function readCall(env, transcript, language, L, names) {
     'Numbers in Marathi / Hindi: एक 1, दोन/दो 2, तीन 3, चार 4, पाच/पांच 5, सहा/छह 6, सात 7, आठ 8, नऊ/नौ 9, दहा/दस 10, अकरा/ग्यारह 11, बारा/बारह 12, साडे/साढ़े = half past, दीड/डेढ़ = 1:30, अडीच/ढाई = 2:30. Copy times exactly as said. ' +
     'Everything you write must be in English, so the whole team can read it. ' +
     'If the customer agrees to come for a site visit or to see the flat on some day or time in the future, outcome MUST be site_visit and site_visit_at MUST be set. ' +
-    'If the customer has ALREADY come and seen the site or the flat (for example the call is feedback after the visit), outcome MUST be visit_done and visit_done_at MUST be set. ' +
+    'If the customer has ALREADY come and seen the site or the flat (for example the call is feedback after the visit) and the CRM has no visit recorded yet (visit_recorded is null), outcome MUST be visit_done and visit_done_at MUST be set. If a visit is already recorded, choose the outcome from what happened in this call (for example negotiation). ' +
     'Return ONLY one JSON object with these keys: ' +
     '"outcome": one of interested, call_back, site_visit, visit_done, negotiation, booked, no_answer, not_interested, wrong_number ' +
     '(site_visit = a future visit was agreed or fixed; visit_done = the customer already visited the site; call_back = busy, asked to call later, will think or discuss with family; interested = interested but no visit fixed; negotiation = discussing price or final terms; booked = booking confirmed; no_answer = no real conversation happened, voicemail, switched off; wrong_number = wrong person or never enquired; not_interested = clearly not interested). ' +
@@ -114,7 +114,7 @@ async function readCall(env, transcript, language, L, names) {
     '"project": the project discussed, copied exactly from the project list, otherwise null. "budget": like "70 lakh" or null. "bhk": like "2 BHK" or null. "language": the main language of the call in English (Marathi, Hindi, English, ...). ' +
     'Now it is ' + now + ' (India time). The next days are: ' + days.join('; ') + '. The past days were: ' + past.join('; ') + '. ' +
     'For a future visit or callback, a weekday name means the next such day from now (today, if that time today has not passed yet); for a visit that already happened, it means the most recent such day. Visits happen between 10 AM and 7:30 PM.';
-  const user = 'Customer in CRM: ' + JSON.stringify({ name: L.name || null, enquired_for: L.project || null, status: L.status || null, budget: L.budget || null, area: L.place || null, previous_note: L.last_note || null }) +
+  const user = 'Customer in CRM: ' + JSON.stringify({ name: L.name || null, enquired_for: L.project || null, status: L.status || null, budget: L.budget || null, area: L.place || null, previous_note: L.last_note || null, visit_recorded: L.visit_done_at || null }) +
     '\nProject list: ' + JSON.stringify(names) + '\nTranscript (' + (language || 'unknown language') + '):\n' + transcript.slice(0, 12000);
   const raw = await runLlm(env, sys, user, 600);
   return clean(parseJson(raw), names, language);
