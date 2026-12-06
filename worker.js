@@ -5,7 +5,7 @@ const SB = 'https://cuopfgyyanqcoldvtmhv.supabase.co';
 const ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImN1b3BmZ3l5YW5xY29sZHZ0bWh2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTUwMDA5MDQsImV4cCI6MjExMDU3NjkwNH0.cAGNOd92zyGDiCzgjU7oKjn5l0Ylams8zGtbuPDOMBc';
 const ASR = '@cf/openai/whisper-large-v3-turbo';
 const LLMS = ['@cf/google/gemma-4-26b-a4b-it', '@cf/meta/llama-3.3-70b-instruct-fp8-fast'];
-const OUTCOMES = ['interested', 'call_back', 'site_visit', 'negotiation', 'booked', 'no_answer', 'not_interested', 'wrong_number'];
+const OUTCOMES = ['interested', 'call_back', 'site_visit', 'visit_done', 'negotiation', 'booked', 'no_answer', 'not_interested', 'wrong_number'];
 const HEALTH_HASH = '0a6439d7a87cae4c55a9ac666d1dba6a381e4f9872a9f24e063cfdc00e4527e6';
 
 export default {
@@ -57,6 +57,9 @@ async function health(req, env, url) {
   const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
   const hex = [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, '0')).join('');
   if (hex !== HEALTH_HASH) return json({ error: 'forbidden' }, 403);
+  const testProjects = [{ name: 'Arv Regalia' }, { name: 'Divinity' }, { name: 'Raheja Sterling 2 BHK' }, { name: 'Code Name Superstar' }];
+  const text = url.searchParams.get('text');
+  if (text) return json({ ok: true, ai: await readCall(env, text, url.searchParams.get('lang') || '', { name: 'Test customer', project: 'Arv Regalia', status: url.searchParams.get('status') || 'site_visit' }, testProjects.map((p) => p.name)) });
   const audioUrl = url.searchParams.get('audio_url');
   if (!audioUrl) {
     const r = await runLlm(env, 'Reply with the JSON {"ok": true}.', 'Test');
@@ -83,30 +86,38 @@ async function understand(env, audio, L, projects) {
   const language = (asr && asr.transcription_info && asr.transcription_info.language) || '';
   if (!transcript) return { transcript: '', language, ai: null };
   // 2) read the call and fill the CRM
+  return { transcript, language, ai: await readCall(env, transcript, language, L, names) };
+}
+
+async function readCall(env, transcript, language, L, names) {
   const now = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true });
   const days = [];
   for (let i = 0; i < 8; i++) days.push(new Date(Date.now() + i * 864e5).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' }) + (i === 0 ? ' (today)' : i === 1 ? ' (tomorrow)' : ''));
+  const past = [];
+  for (let i = 1; i <= 7; i++) past.push(new Date(Date.now() - i * 864e5).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' }) + (i === 1 ? ' (yesterday)' : ''));
   const sys = 'You fill in the CRM for Stand Tall Realty, a real estate consultancy in Pune, India, from the transcript of a phone call between our employee and a customer. ' +
     'The call can be in Marathi, Hindi, English, Hinglish or any other language. The transcript comes from speech recognition and has mistakes: Marathi is often written with Hindi spellings and words get split or misheard ' +
     '(for example "रविवारी/अविवारी" = on Sunday, "सकाळी/सकारी" = in the morning, "वाजता/वास्ता/बजे" = o\'clock, "येतो/येईन/आतो/लाये तो/आऊंगा" = I will come, "उद्या/कल" = tomorrow, "परवा/परसों" = day after tomorrow). Use common sense to understand what was really said. ' +
     'Numbers in Marathi / Hindi: एक 1, दोन/दो 2, तीन 3, चार 4, पाच/पांच 5, सहा/छह 6, सात 7, आठ 8, नऊ/नौ 9, दहा/दस 10, अकरा/ग्यारह 11, बारा/बारह 12, साडे/साढ़े = half past, दीड/डेढ़ = 1:30, अडीच/ढाई = 2:30. Copy times exactly as said. ' +
     'Everything you write must be in English, so the whole team can read it. ' +
-    'If the customer agrees to come for a site visit or to see the flat on some day or time, outcome MUST be site_visit and site_visit_at MUST be set. ' +
+    'If the customer agrees to come for a site visit or to see the flat on some day or time in the future, outcome MUST be site_visit and site_visit_at MUST be set. ' +
+    'If the customer has ALREADY come and seen the site or the flat (for example the call is feedback after the visit), outcome MUST be visit_done and visit_done_at MUST be set. ' +
     'Return ONLY one JSON object with these keys: ' +
-    '"outcome": one of interested, call_back, site_visit, negotiation, booked, no_answer, not_interested, wrong_number ' +
-    '(site_visit = a visit was agreed or fixed; call_back = busy, asked to call later, will think or discuss with family; interested = interested but no visit fixed; negotiation = discussing price or final terms; booked = booking confirmed; no_answer = no real conversation happened, voicemail, switched off; wrong_number = wrong person or never enquired; not_interested = clearly not interested). ' +
-    '"temperature": hot (visit fixed, negotiating, wants to buy soon), warm (interested or call back), or cold (not interested or no real conversation). ' +
+    '"outcome": one of interested, call_back, site_visit, visit_done, negotiation, booked, no_answer, not_interested, wrong_number ' +
+    '(site_visit = a future visit was agreed or fixed; visit_done = the customer already visited the site; call_back = busy, asked to call later, will think or discuss with family; interested = interested but no visit fixed; negotiation = discussing price or final terms; booked = booking confirmed; no_answer = no real conversation happened, voicemail, switched off; wrong_number = wrong person or never enquired; not_interested = clearly not interested). ' +
+    '"temperature": hot (visit fixed, visited and liked it, negotiating, wants to buy soon), warm (interested or call back), or cold (not interested or no real conversation). ' +
     '"reason": only when outcome is not_interested or wrong_number, a short reason in English such as "Already purchased", "Budget too low", "Different location / area", "Not looking to buy now"; otherwise null. ' +
     '"note": 2 to 4 short lines in English with the main points: what the customer wants (BHK, budget, area, ready or under construction, timeline), what we promised (send details, call back) and any objection. No greetings. ' +
-    '"site_visit_at": the date and time of an agreed site visit as ISO 8601 with +05:30, otherwise null. ' +
+    '"site_visit_at": the date and time of an agreed future site visit as ISO 8601 with +05:30, otherwise null. ' +
+    '"visit_done_at": only when the customer already visited, when the visit happened as ISO 8601 with +05:30 (a day without a time means 12:00 that day; "today" or "just now" without a time means now), otherwise null. ' +
     '"followup_at": when we should call or message next, as ISO 8601 with +05:30 (a callback time they gave; "tomorrow" means tomorrow 11:00; for a site visit use 1 hour before the visit), otherwise null. ' +
     '"project": the project discussed, copied exactly from the project list, otherwise null. "budget": like "70 lakh" or null. "bhk": like "2 BHK" or null. "language": the main language of the call in English (Marathi, Hindi, English, ...). ' +
-    'Now it is ' + now + ' (India time). The next days are: ' + days.join('; ') + '. A weekday name means the next such day from now (today, if that time today has not passed yet). Visits happen between 10 AM and 7:30 PM.';
+    'Now it is ' + now + ' (India time). The next days are: ' + days.join('; ') + '. The past days were: ' + past.join('; ') + '. ' +
+    'For a future visit or callback, a weekday name means the next such day from now (today, if that time today has not passed yet); for a visit that already happened, it means the most recent such day. Visits happen between 10 AM and 7:30 PM.';
   const user = 'Customer in CRM: ' + JSON.stringify({ name: L.name || null, enquired_for: L.project || null, status: L.status || null, budget: L.budget || null, area: L.place || null, previous_note: L.last_note || null }) +
     '\nProject list: ' + JSON.stringify(names) + '\nTranscript (' + (language || 'unknown language') + '):\n' + transcript.slice(0, 12000);
   const raw = await runLlm(env, sys, user, 600);
-  const ai = clean(parseJson(raw), names, language);
-  return { transcript, language, ai };
+  return clean(parseJson(raw), names, language);
 }
 
 async function runLlm(env, sys, user, maxTokens = 600, wantJson = true) {
@@ -170,7 +181,8 @@ function clean(o, names, language) {
     temperature: ['hot', 'warm', 'cold'].includes(o.temperature) ? o.temperature : null,
     reason: outcome === 'not_interested' || outcome === 'wrong_number' ? s(o.reason, 120) : null,
     note: s(Array.isArray(o.note) ? o.note.join('\n') : o.note, 800),
-    site_visit_at: isoOrNull(o.site_visit_at),
+    site_visit_at: outcome === 'visit_done' ? null : isoOrNull(o.site_visit_at),
+    visit_done_at: outcome === 'visit_done' ? isoOrNull(o.visit_done_at) : null,
     followup_at: isoOrNull(o.followup_at),
     project,
     budget: s(o.budget, 60),

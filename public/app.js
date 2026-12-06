@@ -7,13 +7,14 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const STATUS = {
-  new: 'New', interested: 'Interested', call_back: 'Call back', site_visit: 'Site visit', negotiation: 'Negotiation', booked: 'Booked',
+  new: 'New', interested: 'Interested', call_back: 'Call back', site_visit: 'Site visit booked', visit_done: 'Site visit done', negotiation: 'Negotiation', booked: 'Booked',
   no_answer: 'No answer', not_interested: 'Not interested', wrong_number: 'Wrong number',
 };
 const OUTCOMES = [
   { k: 'interested', l: 'Interested', t: 'warm', fu: true },
   { k: 'call_back', l: 'Call back later', t: null, fu: true },
   { k: 'site_visit', l: 'Site visit booked', t: 'hot', fu: true },
+  { k: 'visit_done', l: '🏠 Site visit done', t: 'hot', fu: true },
   { k: 'negotiation', l: 'Negotiation', t: 'hot', fu: true },
   { k: 'booked', l: 'Booked / Closed', t: 'hot', fu: false },
   { k: 'no_answer', l: 'No answer / busy', t: null, fu: true },
@@ -319,6 +320,7 @@ function leadCard(l) {
   return `<div class="card lead" data-id="${l.id}">
     <div><div class="nm">${esc(l.name || 'No name')}${l.batch === 'auto' ? ` <span class="pill online">📣 ${esc(l.source === 'Meta Ads' ? 'Meta lead' : (l.source || 'Online lead'))}</span>` : ''}</div><div class="ph">${esc(l.phone)}${l.project ? ' · ' + esc(l.project) : ''}</div>
     ${l.place ? `<div class="ph" style="color:#14213a;font-weight:600">📍 ${esc(l.place)}</div>` : ''}
+    ${l.visit_done_at ? `<div class="ph" style="color:#0f766e;font-weight:600">🏠 Site visit done ${fmt(l.visit_done_at)}</div>` : ''}
     <div class="sub">${l.call_count ? l.call_count + ' calls · ' : ''}${when} ${isAdmin() && l.agent ? '· ' + esc(l.agent.full_name || '') : isAdmin() ? '· Unassigned' : ''}</div></div>
     <div style="text-align:right"><span class="pill ${l.status}">${STATUS[l.status]}</span><br><span class="pill ${l.temperature}" style="margin-top:4px">${l.temperature}</span><br><button class="wa-btn" data-id="${l.id}" title="WhatsApp">💬 WhatsApp</button></div></div>`;
 }
@@ -400,7 +402,7 @@ async function viewLeads(el) {
   el.innerHTML = `
   <button class="btn gold block sm" id="addl" style="margin-bottom:8px">＋ Add lead</button>
   <input id="q" type="text" placeholder="Search name, phone or society">
-  <div class="chips" id="qc" style="margin-top:8px">${[['', isAdmin() ? 'All' : 'Active'], ['interested', 'Interested'], ['site_visit', 'Site visit'], ['negotiation', 'Negotiation'], ['booked', '✅ Booked'], ['call_back', 'Call back']].map(([k, v]) => `<button class="chip" data-k="${k}">${v}</button>`).join('')}</div>
+  <div class="chips" id="qc" style="margin-top:8px">${[['', isAdmin() ? 'All' : 'Active'], ['interested', 'Interested'], ['site_visit', 'Visit booked'], ['visit_done', '🏠 Visit done'], ['negotiation', 'Negotiation'], ['booked', '✅ Booked'], ['call_back', 'Call back']].map(([k, v]) => `<button class="chip" data-k="${k}">${v}</button>`).join('')}</div>
   <div class="row" style="margin-top:8px">
     <select id="fs"><option value="">${isAdmin() ? 'All status' : 'Active leads'}</option>${Object.entries(STATUS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
     <select id="ft"><option value="">All temp</option><option>hot</option><option>warm</option><option>cold</option></select>
@@ -414,7 +416,7 @@ async function viewLeads(el) {
     if (f.batch) q = q.eq('batch', f.batch);
     if (f.q) { const t = f.q.replace(/[,()]/g, ' '); q = q.or(`name.ilike.%${t}%,place.ilike.%${t}%,phone_norm.ilike.%${t.replace(/\D/g, '') || t}%`); }
     if (f.status) q = q.eq('status', f.status);
-    else if (!isAdmin()) q = q.in('status', ['interested', 'call_back', 'site_visit', 'negotiation', 'booked', 'no_answer']);
+    else if (!isAdmin()) q = q.in('status', ['interested', 'call_back', 'site_visit', 'visit_done', 'negotiation', 'booked', 'no_answer']);
     if (f.temp) q = q.eq('temperature', f.temp);
     if (f.agent === 'none') q = q.is('assigned_to', null);
     else if (f.agent) q = q.eq('assigned_to', f.agent);
@@ -504,7 +506,7 @@ async function exportAll(o = {}) {
     const out = leads.map((l) => ({
       Name: l.name, Phone: l.phone, 'Project enquired': l.project || '', Budget: l.budget || '', Source: l.source || '', 'Society / Area': l.place || '',
       Agent: l.agent ? l.agent.full_name : '', Status: STATUS[l.status], Temperature: l.temperature, Calls: l.call_count,
-      'Last called': dt(l.last_called_at), 'Next follow-up': dt(l.next_followup), 'Last note': l.last_note || '',
+      'Last called': dt(l.last_called_at), 'Next follow-up': dt(l.next_followup), 'Site visit done on': dt(l.visit_done_at), 'Last note': l.last_note || '',
       'Added on': dt(l.created_at), Batch: l.batch || '', ...l.extra,
     }));
     const wb = XLSX.utils.book_new();
@@ -520,7 +522,7 @@ async function exportAll(o = {}) {
       });
       const rows = calls.filter((c) => byId[c.lead_id]).map((c) => { const l = byId[c.lead_id]; return {
         'Call date': dt(c.called_at), Name: l.name, Phone: l.phone, Agent: c.by ? c.by.full_name : c.agent_name || '', Outcome: STATUS[c.outcome] || c.outcome,
-        Reason: c.reason || '', Temperature: c.temperature || '', 'Project discussed': c.project_other || (l.project || ''), 'What was discussed': c.note || '', 'Follow-up': dt(c.followup_at),
+        Reason: c.reason || '', Temperature: c.temperature || '', 'Project discussed': c.project_other || (l.project || ''), 'What was discussed': c.note || '', 'Follow-up': dt(c.followup_at), 'Site visit done on': dt(c.visit_done_at),
         'AI notes': c.ai_summary && c.ai_summary.note ? c.ai_summary.note : '',
         'Call length': c.duration_sec != null ? (c.duration_sec > 0 ? fmtDur(c.duration_sec) : 'Not connected') : '', Recording: c.recording_path ? 'Yes' : '',
       }; });
@@ -545,15 +547,17 @@ async function openLead(l) {
       ${l.place ? `<span>📍 From</span><span><b>${esc(l.place)}</b></span>` : ''}
       ${l.project ? `<span>Project</span><span>${esc(l.project)}</span>` : ''}${l.source ? `<span>Source</span><span>${esc(l.source)}</span>` : ''}${l.budget ? `<span>Budget</span><span>${esc(l.budget)}</span>` : ''}
       ${l.next_followup ? `<span>Follow-up</span><span>${fmt(l.next_followup)}</span>` : ''}
+      ${l.visit_done_at ? `<span>🏠 Site visit done</span><span><b>${fmt(l.visit_done_at)}</b></span>` : ''}
       ${isAdmin() ? `<span>Agent</span><span>${esc(l.agent ? l.agent.full_name : 'Unassigned')}</span>` : ''}
       ${extra.map(([k, v]) => `<span>${esc(k)}</span><span>${esc(v)}</span>`).join('')}</div>
     <div class="row" style="margin:12px 0"><button class="btn green" id="dial">📞 Call</button>
       <button class="btn ghost" id="wa">💬 WhatsApp</button></div>
     <button class="btn ghost block sm" id="shp" style="margin-bottom:6px">📤 Share project details on WhatsApp</button>
+    <button class="btn ghost block sm" id="vdone" style="margin-bottom:6px">🏠 Site visit done</button>
     <button class="btn ghost block sm" id="logm">Log a call manually</button>
     ${isAdmin() ? `<label>Reassign to</label><select id="reas"><option value="">Unassigned</option>${S.agents.filter(isAgent).map((a) => `<option value="${a.id}" ${a.id === l.assigned_to ? 'selected' : ''}>${esc(a.full_name || a.email)}</option>`).join('')}</select>` : ''}
     <h2>History</h2>
-    ${(hist || []).length ? hist.map((c) => `<div class="hist"><b>${STATUS[c.outcome]}</b> ${c.temperature ? `<span class="pill ${c.temperature}">${c.temperature}</span>` : ''}<br>${c.note ? esc(c.note) + '<br>' : ''}<small>${fmt(c.called_at)} · ${esc(c.by ? c.by.full_name : (c.agent_name || 'Former agent'))}${c.duration_sec != null ? (c.duration_sec > 0 ? ' · 📞 ' + fmtDur(c.duration_sec) : ' · not connected') : ''}${c.followup_at ? ' · follow-up ' + fmt(c.followup_at) : ''}</small>${c.ai_summary && c.ai_summary.note ? `<div class="note" style="margin-top:4px">🤖 ${esc(c.ai_summary.note)}</div>` : ''}${c.transcript ? `<details style="margin-top:4px"><summary class="note">📝 Full call in English${c.ai_summary && c.ai_summary.language ? ' (spoken in ' + esc(c.ai_summary.language) + ')' : ''}</summary><div class="note" style="white-space:pre-wrap">${esc((c.ai_summary && c.ai_summary.transcript_en) || c.transcript)}</div></details>` : ''}${c.recording_path ? `<div style="margin-top:6px"><button class="btn ghost sm" data-play="${esc(c.recording_path)}">▶ Play recording</button></div>` : ((c.agent_id === S.profile.id || isAdmin()) && Date.now() - new Date(c.called_at).getTime() < 3 * 864e5 && c.duration_sec !== 0 ? `<div style="margin-top:6px"><button class="btn ghost sm" data-attach="${c.id}" data-lead="${l.id}">🎙 Add recording</button></div>` : '')}</div>`).join('') : '<div class="note">No calls yet</div>'}
+    ${(hist || []).length ? hist.map((c) => `<div class="hist"><b>${STATUS[c.outcome]}</b> ${c.temperature ? `<span class="pill ${c.temperature}">${c.temperature}</span>` : ''}<br>${c.note ? esc(c.note) + '<br>' : ''}<small>${fmt(c.called_at)} · ${esc(c.by ? c.by.full_name : (c.agent_name || 'Former agent'))}${c.duration_sec != null ? (c.duration_sec > 0 ? ' · 📞 ' + fmtDur(c.duration_sec) : ' · not connected') : ''}${c.followup_at ? ' · follow-up ' + fmt(c.followup_at) : ''}</small>${c.visit_done_at ? `<div style="margin-top:3px"><b>🏠 Site visit done: ${fmt(c.visit_done_at)}</b></div>` : ''}${c.ai_summary && c.ai_summary.note ? `<div class="note" style="margin-top:4px">🤖 ${esc(c.ai_summary.note)}</div>` : ''}${c.transcript ? `<details style="margin-top:4px"><summary class="note">📝 Full call in English${c.ai_summary && c.ai_summary.language ? ' (spoken in ' + esc(c.ai_summary.language) + ')' : ''}</summary><div class="note" style="white-space:pre-wrap">${esc((c.ai_summary && c.ai_summary.transcript_en) || c.transcript)}</div></details>` : ''}${c.recording_path ? `<div style="margin-top:6px"><button class="btn ghost sm" data-play="${esc(c.recording_path)}">▶ Play recording</button></div>` : ((c.agent_id === S.profile.id || isAdmin()) && Date.now() - new Date(c.called_at).getTime() < 3 * 864e5 && c.duration_sec !== 0 ? `<div style="margin-top:6px"><button class="btn ghost sm" data-attach="${c.id}" data-lead="${l.id}">🎙 Add recording</button></div>` : '')}</div>`).join('') : '<div class="note">No calls yet</div>'}
     ${isAdmin() ? '<button class="btn red block sm" style="margin-top:12px" id="dl">🗑 Delete this lead</button>' : ''}
     <button class="btn ghost block" style="margin-top:12px" id="cl">Close</button>`);
   $('#cl').onclick = closeSheet;
@@ -565,6 +569,7 @@ async function openLead(l) {
   };
   $('#dial').onclick = () => { closeSheet(); showCallCard(l, false); };
   $('#logm').onclick = () => openDisposition(l);
+  $('#vdone').onclick = () => openDisposition(l, 'visit_done');
   $('#shp').onclick = () => shareProject(l);
   $('#wa').onclick = () => openWhatsApp(l);
   if (isAdmin()) $('#reas').onchange = async (e) => {
@@ -692,11 +697,13 @@ function applyAi(id) {
     else { const o = chips.find((c) => c.dataset.k === 'Other'); if (o) { o.click(); $('#rso').value = a.reason; } }
   }
   if (a.project) { const p = S.projects.find((x) => x.name === a.project); if (p && $('#dp-s') && !$('#dp-s').value) $('#dp-s').value = String(p.id); }
+  if (a.visit_done_at && $('#vd') && new Date(a.visit_done_at).getTime() <= Date.now() + 10 * 60e3) $('#vd').value = localInput(new Date(a.visit_done_at));
   const fuAt = a.site_visit_at ? new Date(new Date(a.site_visit_at).getTime() - 3600e3).toISOString() : a.followup_at;
   if (fuAt && $('#fu')) $('#fu').value = localInput(new Date(fuAt));
   if ($('#nt') && !$('#nt').value.trim()) {
     const lines = [];
-    if (a.site_visit_at) lines.push('🏠 Site visit: ' + fmt(a.site_visit_at));
+    if (a.site_visit_at) lines.push('🏠 Site visit booked for: ' + fmt(a.site_visit_at));
+    if (a.visit_done_at && a.outcome === 'visit_done') lines.push('🏠 Site visit done: ' + fmt(a.visit_done_at));
     if (a.note) lines.push(a.note);
     const extra = [a.bhk, a.budget && 'Budget ' + a.budget].filter(Boolean).join(' · ');
     if (extra && !(a.note || '').toLowerCase().includes((a.budget || a.bhk || '').toLowerCase())) lines.push(extra);
@@ -758,12 +765,13 @@ document.addEventListener('visibilitychange', () => {
   if (p && Date.now() - p.at > 2500 && !$('#sheet-root .sheet')) openDisposition(p.lead);
 });
 
-function openDisposition(lead) {
+function openDisposition(lead, preset) {
   const st = { outcome: '', temp: lead.temperature || 'cold', tempTouched: false };
   openSheet(`
-    <h3>How did the call go?</h3><div class="note">${esc(lead.name || '')} · ${esc(lead.phone)}${lead.place ? ' · 📍 ' + esc(lead.place) : ''}</div>
+    <h3>${preset === 'visit_done' ? '🏠 Site visit done' : 'How did the call go?'}</h3><div class="note">${esc(lead.name || '')} · ${esc(lead.phone)}${lead.place ? ' · 📍 ' + esc(lead.place) : ''}</div>
     <div id="cinfo" class="note" data-lead="${lead.id}" style="margin-top:4px;font-weight:600"></div>
     <label>Outcome</label><div class="chips" id="oc">${OUTCOMES.map((o) => `<button class="chip" data-k="${o.k}">${o.l}</button>`).join('')}</div>
+    <div id="vdw" style="display:none"><label>When did the site visit happen? (date &amp; time)</label><input id="vd" type="datetime-local"></div>
     <label>Project discussed</label>${projectPicker('dp', lead.project)}
     <label>Lead temperature</label><div class="chips" id="tp">${['cold', 'warm', 'hot'].map((t) => `<button class="chip ${t} ${t === st.temp ? 'on' : ''}" data-k="${t}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}</div>
     <div id="rsw" style="display:none"><label>Reason (required)</label><div class="chips" id="rs"></div><input id="rso" type="text" placeholder="Type the reason" style="display:none;margin-top:6px"></div>
@@ -787,6 +795,11 @@ function openDisposition(lead) {
     if (rl) $('#rs').innerHTML = rl.map((r) => `<button class="chip" data-k="${esc(r)}">${esc(r)}</button>`).join('');
     $('#fuw').style.display = o.fu ? 'block' : 'none';
     if (o.fu && !$('#fu').value) $('#fu').value = localInput(tomorrow11());
+    $('#vdw').style.display = st.outcome === 'visit_done' ? 'block' : 'none';
+    if (st.outcome === 'visit_done') {
+      $('#vd').max = localInput(new Date(Date.now() + 10 * 60e3));
+      if (!$('#vd').value) $('#vd').value = localInput(new Date());
+    }
   };
   $('#rs').onclick = (e) => {
     const b = e.target.closest('.chip'); if (!b) return;
@@ -808,10 +821,20 @@ function openDisposition(lead) {
       if (!reason) return toast('Please choose a reason');
     }
     const fu = o.fu && $('#fu').value ? new Date($('#fu').value).toISOString() : null;
-    const { error } = await sb.from('calls').insert({
+    let visitAt = null;
+    if (st.outcome === 'visit_done') {
+      if (!$('#vd').value) return toast('Please enter when the site visit happened');
+      const v = new Date($('#vd').value);
+      if (isNaN(v.getTime())) return toast('Please enter when the site visit happened');
+      if (v.getTime() > Date.now() + 10 * 60e3) return toast('The site visit time cannot be in the future');
+      visitAt = v.toISOString();
+    }
+    const row = {
       lead_id: lead.id, agent_id: S.profile.id, outcome: st.outcome, temperature: st.temp, reason,
       note: $('#nt').value.trim() || null, followup_at: fu, ...readProject('dp'),
-    });
+    };
+    if (visitAt) row.visit_done_at = visitAt;
+    const { error } = await sb.from('calls').insert(row);
     if (error) return toast(error.message);
     sessionStorage.removeItem('pendingCall');
     if (S.callRes[String(lead.id)]) S.callRes[String(lead.id)].used = true;
@@ -827,6 +850,7 @@ function openDisposition(lead) {
   $('#sv').onclick = () => save(false);
   $('#sn').onclick = () => save(true);
   $('#sk').onclick = () => { sessionStorage.removeItem('pendingCall'); closeSheet(); };
+  if (preset && !document.querySelector('#oc .chip.on')) { const c = document.querySelector(`#oc .chip[data-k="${preset}"]`); if (c) c.click(); }
 }
 
 // ---------- Dashboard / stats ----------
@@ -841,7 +865,7 @@ async function viewDash(el) {
     const by = (f) => r.filter(f).reduce((s, x) => s + Number(x.n), 0);
     return {
       total: by(() => true), new: by((x) => x.status === 'new'), interested: by((x) => x.status === 'interested'),
-      call_back: by((x) => x.status === 'call_back'), site_visit: by((x) => x.status === 'site_visit'), booked: by((x) => x.status === 'booked'),
+      call_back: by((x) => x.status === 'call_back'), site_visit: by((x) => x.status === 'site_visit'), visit_done: by((x) => x.status === 'visit_done'), booked: by((x) => x.status === 'booked'),
       not_interested: by((x) => x.status === 'not_interested'),
       hot: by((x) => x.temperature === 'hot' && x.status !== 'new'), warm: by((x) => x.temperature === 'warm' && x.status !== 'new'),
       today: calls.filter((c) => c.agent_id === id).reduce((s, c) => s + Number(c.n), 0),
@@ -853,7 +877,9 @@ async function viewDash(el) {
       <div class="stat"><b>${a.total}</b><small>My leads</small></div><div class="stat"><b>${a.today}</b><small>Calls today</small></div>
       <div class="stat"><b>${a.new}</b><small>Not called yet</small></div><div class="stat"><b>${a.interested}</b><small>Interested</small></div>
       <div class="stat" id="bk" style="cursor:pointer;border:1px solid #e0bb73"><b>${a.booked}</b><small>✅ Booked clients</small></div><div class="stat"><b>${a.hot}</b><small>Hot</small></div><div class="stat"><b>${a.warm}</b><small>Warm</small></div>
-      <div class="stat"><b>${a.call_back}</b><small>Call back</small></div><div class="stat"><b>${a.site_visit}</b><small>Site visits</small></div></div>`;
+      <div class="stat"><b>${a.call_back}</b><small>Call back</small></div><div class="stat"><b>${a.site_visit}</b><small>Site visits booked</small></div>
+      <div class="stat" id="vdn" style="cursor:pointer"><b>${a.visit_done}</b><small>🏠 Site visits done</small></div></div>`;
+    $('#vdn').onclick = () => { S.preset = 'visit_done'; S.tab = 'leads'; renderShell(); };
     $('#bk').onclick = goBooked;
     return;
   }
@@ -862,13 +888,13 @@ async function viewDash(el) {
   const ag = S.agents.filter(isAgent);
   el.innerHTML = `${pend ? `<div class="card" id="pap" style="cursor:pointer;border:1px solid #e0bb73;text-align:center"><b>📝 ${pend} lead${pend > 1 ? 's' : ''} waiting for your approval</b><div class="note">Tap to review</div></div>` : ''}<div class="grid"><div class="stat"><b>${total}</b><small>Total leads</small></div><div class="stat"><b>${unassigned}</b><small>Unassigned</small></div>
   <div class="stat" id="bk" style="cursor:pointer;border:1px solid #e0bb73;grid-column:span 2"><b>${rows.filter((x) => x.status === 'booked').reduce((t, x) => t + Number(x.n), 0)}</b><small>✅ Booked clients (tap to see the list)</small></div></div>
-  <div class="tablewrap"><table><tr><th>Agent</th><th>Leads</th><th>New</th><th>Connected (of ${TARGET_CONN})</th><th>Interested</th><th>Call back</th><th>Site visit</th><th>Booked</th><th>Not int.</th><th>Hot</th><th>Warm</th></tr>
-  ${ag.map((a) => { const x = agg(a.id); return `<tr><td>${esc(a.full_name || a.email)}</td><td>${x.total}</td><td>${x.new}</td><td><b>${((dsx.find((d) => d.agent_id === a.id) || {}).connected) || 0}</b></td><td>${x.interested}</td><td>${x.call_back}</td><td>${x.site_visit}</td><td>${x.booked}</td><td>${x.not_interested}</td><td>${x.hot}</td><td>${x.warm}</td></tr>`; }).join('')}</table></div>`;
+  <div class="tablewrap"><table><tr><th>Agent</th><th>Leads</th><th>New</th><th>Connected (of ${TARGET_CONN})</th><th>Interested</th><th>Call back</th><th>Visit booked</th><th>Visit done</th><th>Booked</th><th>Not int.</th><th>Hot</th><th>Warm</th></tr>
+  ${ag.map((a) => { const x = agg(a.id); return `<tr><td>${esc(a.full_name || a.email)}</td><td>${x.total}</td><td>${x.new}</td><td><b>${((dsx.find((d) => d.agent_id === a.id) || {}).connected) || 0}</b></td><td>${x.interested}</td><td>${x.call_back}</td><td>${x.site_visit}</td><td>${x.visit_done}</td><td>${x.booked}</td><td>${x.not_interested}</td><td>${x.hot}</td><td>${x.warm}</td></tr>`; }).join('')}</table></div>`;
   $('#bk').onclick = goBooked;
   if ($('#pap')) $('#pap').onclick = () => { S.tab = 'appr'; renderShell(); };
   sb.rpc('recordings_usage').then(({ data }) => {
     const u = data && data[0];
-    if (u) el.insertAdjacentHTML('beforeend', `<div class="note" style="margin-top:10px">🎙 Call recordings: ${u.files} saved · ${(Number(u.bytes) / 1048576).toFixed(0)} MB of the free 1 GB. Recordings older than 30 days are deleted automatically (site visit, negotiation and booked leads are kept).</div>`);
+    if (u) el.insertAdjacentHTML('beforeend', `<div class="note" style="margin-top:10px">🎙 Call recordings: ${u.files} saved · ${(Number(u.bytes) / 1048576).toFixed(0)} MB of the free 1 GB. Recordings older than 30 days are deleted automatically (leads with a site visit, negotiation or booking are kept).</div>`);
   });
 }
 

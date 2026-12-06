@@ -60,7 +60,7 @@ th{background:#f0f3f7;font-weight:600}
 #toast.show{opacity:.95}
 .note{font-size:12px;color:var(--muted);margin:6px 2px}
 .over{color:var(--red);font-weight:600}
-.pill.negotiation{background:#e6e0fb;color:#5b3fc4}.pill.booked{background:#c9f0da;color:#0d7a3e}
+.pill.negotiation{background:#e6e0fb;color:#5b3fc4}.pill.booked{background:#c9f0da;color:#0d7a3e}.pill.visit_done{background:#d5f1ee;color:#0f766e}
 nav.bottom{overflow-x:auto}nav.bottom button{min-width:68px}label input[type=checkbox]{width:auto;margin-right:6px}
 
 .hb{display:flex;align-items:center;gap:10px}
