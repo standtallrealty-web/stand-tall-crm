@@ -94,6 +94,14 @@ public class MainActivity extends Activity {
         if (CallTracker.prefs(this).getLong("lead", 0) == 0)
             Updater.check(this, () -> { if (resumed) setupStep(); });
         CallTracker.maybeProcess(this);
+        WaCatcher.flush(this);
+        if (web != null) web.evaluateJavascript("window.stCatcherRefresh && window.stCatcherRefresh()", null);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int req, String[] perms, int[] res) {
+        super.onRequestPermissionsResult(req, perms, res);
+        if (req == 12 && web != null) web.evaluateJavascript("window.stCatcherRefresh && window.stCatcherRefresh()", null);
     }
 
     @Override
@@ -193,6 +201,42 @@ public class MainActivity extends Activity {
     class Bridge {
         @JavascriptInterface
         public void syncAlarms(String json) { Alarms.sync(MainActivity.this, json); }
+
+        // ---- WhatsApp lead catcher ----
+        @JavascriptInterface
+        public String catcherStatus() { return WaCatcher.status(MainActivity.this); }
+
+        @JavascriptInterface
+        public void catcherSetup(String key, String url, String anon) {
+            WaCatcher.prefs(MainActivity.this).edit().putString("key", key).putString("url", url).putString("anon", anon).putBoolean("on", true).apply();
+            WaCatcher.log(MainActivity.this, "turned on", "", "");
+        }
+
+        @JavascriptInterface
+        public void catcherOff() {
+            WaCatcher.prefs(MainActivity.this).edit().putBoolean("on", false).apply();
+            WaCatcher.log(MainActivity.this, "turned off", "", "");
+        }
+
+        @JavascriptInterface
+        public void openNotifAccess() {
+            runOnUiThread(() -> {
+                try { startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)); }
+                catch (Exception e) { Toast.makeText(MainActivity.this, "Open Settings > Notifications > Notification access", Toast.LENGTH_LONG).show(); }
+            });
+        }
+
+        @JavascriptInterface
+        public void openAppInfo() {
+            runOnUiThread(() -> {
+                try { startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); } catch (Exception ignored) {}
+            });
+        }
+
+        @JavascriptInterface
+        public void askContacts() {
+            runOnUiThread(() -> requestPermissions(new String[]{Manifest.permission.READ_CONTACTS}, 12));
+        }
 
         @JavascriptInterface
         public void callStarted(String leadId, String number) {

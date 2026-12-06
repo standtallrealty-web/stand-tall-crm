@@ -931,6 +931,7 @@ async function viewDash(el) {
       <div class="stat" id="vdn" style="cursor:pointer"><b>${a.visit_done}</b><small>🏠 Site visits done</small></div></div>`;
     $('#vdn').onclick = () => { S.preset = 'visit_done'; S.tab = 'leads'; renderShell(); };
     $('#bk').onclick = goBooked;
+    addCatcherCard(el);
     return;
   }
   const pend = (await sb.from('lead_submissions').select('id', { count: 'exact', head: true }).eq('status', 'pending')).count || 0;
@@ -942,11 +943,63 @@ async function viewDash(el) {
   ${ag.map((a) => { const x = agg(a.id); return `<tr><td>${esc(a.full_name || a.email)}</td><td>${x.total}</td><td>${x.new}</td><td><b>${((dsx.find((d) => d.agent_id === a.id) || {}).connected) || 0}</b></td><td>${x.interested}</td><td>${x.call_back}</td><td>${x.site_visit}</td><td>${x.visit_done}</td><td>${x.booked}</td><td>${x.not_interested}</td><td>${x.hot}</td><td>${x.warm}</td></tr>`; }).join('')}</table></div>`;
   $('#bk').onclick = goBooked;
   if ($('#pap')) $('#pap').onclick = () => { S.tab = 'appr'; renderShell(); };
+  addCatcherCard(el);
   sb.rpc('recordings_usage').then(({ data }) => {
     const u = data && data[0];
     if (u) el.insertAdjacentHTML('beforeend', `<div class="note" style="margin-top:10px">🎙 Call recordings: ${u.files} saved · ${(Number(u.bytes) / 1048576).toFixed(0)} MB of the free 1 GB. Recordings older than 30 days are deleted automatically (leads with a site visit, negotiation or booking are kept).</div>`);
   });
 }
+
+// ---------- WhatsApp lead catcher (Android app, on the phone that gets the ad chats) ----------
+const hasCatcher = () => inApp() && typeof STApp.catcherStatus === 'function';
+function addCatcherCard(el) {
+  if (!hasCatcher()) return;
+  el.insertAdjacentHTML('beforeend', '<div class="card" id="catcher" style="margin-top:12px"></div>');
+  renderCatcher();
+}
+async function renderCatcher() {
+  const el = $('#catcher');
+  if (!el || !hasCatcher()) return;
+  let st = {};
+  try { st = JSON.parse(STApp.catcherStatus() || '{}'); } catch (_) {}
+  const live = st.on && st.access;
+  const local = (st.log || []).slice(-6).reverse();
+  el.innerHTML = `<b>📲 WhatsApp lead catcher</b>
+    <div class="note">New chats on WhatsApp Business from numbers you haven't saved become leads automatically, given turn by turn, with the project read from the first message. Turn this on only on the phone that gets your ad chats.</div>
+    <div style="margin:8px 0;font-weight:700">${live ? '🟢 On: catching new chats' : st.on ? '🟠 One more step: allow notification access' : '⚪ Off'}</div>
+    ${st.wa === false ? '<div class="note" style="color:#b45309">WhatsApp Business is not installed on this phone.</div>' : ''}
+    ${!st.on ? '<button class="btn gold block sm" id="cton">Turn on</button>' : ''}
+    ${st.on && !st.access ? `<button class="btn gold block sm" id="ctacc">Allow notification access</button>
+      <div class="note" style="margin-top:6px">Turn ON <b>STR CRM</b> in the list. If Android says "Restricted setting", tap <b>Open App info</b> below, then ⋮ (top right) → <b>Allow restricted settings</b>, and try again.</div>
+      <button class="btn ghost block sm" id="ctinfo" style="margin-top:6px">Open App info</button>` : ''}
+    ${st.on && !st.contacts ? '<button class="btn ghost block sm" id="ctcon" style="margin-top:6px">Allow contacts (so saved contacts are skipped)</button>' : ''}
+    ${st.queued ? `<div class="note">⏳ ${st.queued} chat(s) waiting for internet</div>` : ''}
+    <div id="ctrec" class="note" style="margin-top:8px"></div>
+    ${local.length ? `<details style="margin-top:6px"><summary class="note">Phone log</summary><div class="note">${local.map((x) => `${esc(x.at)} · ${esc(x.st)}${x.who ? ' · ' + esc(x.who) : ''}${x.info ? ' · ' + esc(x.info) : ''}`).join('<br>')}</div></details>` : ''}
+    ${st.on ? '<button class="btn ghost block sm" id="ctoff" style="margin-top:8px">Turn off</button>' : ''}`;
+  const on = (id, f) => { if ($(id)) $(id).onclick = f; };
+  on('#cton', async () => {
+    const { data, error } = await sb.rpc('catcher_register', { p_label: 'Android phone' });
+    if (error || !data) return toast((error && error.message) || 'Could not turn on');
+    STApp.catcherSetup(String(data), CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY);
+    if (!st.contacts) STApp.askContacts();
+    else if (!st.access) STApp.openNotifAccess();
+    renderCatcher();
+  });
+  on('#ctacc', () => STApp.openNotifAccess());
+  on('#ctinfo', () => STApp.openAppInfo());
+  on('#ctcon', () => STApp.askContacts());
+  on('#ctoff', () => { STApp.catcherOff(); renderCatcher(); });
+  if (st.on) {
+    const { data } = await sb.rpc('catcher_recent');
+    const rec = (data || []).slice(0, 5);
+    if ($('#ctrec')) $('#ctrec').innerHTML = rec.length
+      ? '<b>Last caught</b><br>' + rec.map((r) => `${fmt(r.at)} · ${esc(r.name || r.phone || '')}${r.status === 'created' ? ` → <b>${esc(r.owner || 'unassigned')}</b>${r.project ? ' · ' + esc(r.project) : ''}` : r.status === 'exists' ? ' · already in CRM' : ' · ' + esc(r.status)}`).join('<br>')
+      : 'Nothing caught yet. Send a WhatsApp message from a number not saved on this phone to test.';
+  }
+}
+window.stCatcherRefresh = () => renderCatcher();
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') renderCatcher(); });
 
 // ---------- Import (admin) ----------
 function viewImport(el) {

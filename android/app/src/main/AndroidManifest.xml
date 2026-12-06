@@ -16,6 +16,8 @@
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <queries><package android:name="com.whatsapp.w4b" /></queries>
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
     <application android:label="STR CRM" android:icon="@mipmap/ic_launcher" android:allowBackup="true" android:requestLegacyExternalStorage="true"
         android:usesCleartextTraffic="false" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
@@ -26,6 +28,10 @@
         <activity android:name=".RingActivity" android:exported="false" android:showWhenLocked="true" android:turnScreenOn="true"
             android:launchMode="singleTop" android:excludeFromRecents="true" />
         <receiver android:name=".AlarmReceiver" android:exported="false" />
+        <service android:name=".WaCatcher" android:label="STR CRM lead catcher" android:exported="true"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>
+        </service>
         <receiver android:name=".UpdateReceiver" android:exported="false" />
         <receiver android:name=".BootReceiver" android:exported="true">
             <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter>
