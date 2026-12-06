@@ -98,18 +98,18 @@ async function readCall(env, transcript, language, L, names) {
   const sys = 'You fill in the CRM for Stand Tall Realty, a real estate consultancy in Pune, India, from the transcript of a phone call between our employee and a customer. ' +
     'The call can be in Marathi, Hindi, English, Hinglish or any other language. The transcript comes from speech recognition and has mistakes: Marathi is often written with Hindi spellings and words get split or misheard ' +
     '(for example "रविवारी/अविवारी" = on Sunday, "सकाळी/सकारी" = in the morning, "वाजता/वास्ता/बजे" = o\'clock, "येतो/येईन/आतो/लाये तो/आऊंगा" = I will come, "उद्या/कल" = tomorrow, "परवा/परसों" = day after tomorrow). Use common sense to understand what was really said. ' +
-    'Numbers in Marathi / Hindi: एक 1, दोन/दो 2, तीन 3, चार 4, पाच/पांच 5, सहा/छह 6, सात 7, आठ 8, नऊ/नौ 9, दहा/दस 10, अकरा/ग्यारह 11, बारा/बारह 12, साडे/साढ़े = half past, दीड/डेढ़ = 1:30, अडीच/ढाई = 2:30. Copy times exactly as said. ' +
+    'Numbers in Marathi / Hindi: एक 1, दोन/दो 2, तीन 3, चार 4, पाच/पांच 5, सहा/छह 6, सात 7, आठ 8, नऊ/नौ 9, दहा/दस 10, अकरा/ग्यारह 11, बारा/बारह 12, साडे/साढ़े = half past, दीड/डेढ़ = 1:30, अडीच/ढाई = 2:30. The same numbers can also come in Latin letters: ek 1, don/do 2, teen 3, char 4, pach/paanch 5, saha/chhe 6, saat 7, aath 8, nau 9, daha/das 10, akra/gyarah 11, bara/barah 12. Copy times exactly as said. ' +
     'Everything you write must be in English, so the whole team can read it. ' +
     'If the customer agrees to come for a site visit or to see the flat on some day or time in the future, outcome MUST be site_visit and site_visit_at MUST be set. ' +
-    'If the customer has ALREADY come and seen the site or the flat (for example the call is feedback after the visit) and the CRM has no visit recorded yet (visit_recorded is null), outcome MUST be visit_done and visit_done_at MUST be set. If a visit is already recorded, choose the outcome from what happened in this call (for example negotiation). ' +
+    'If the customer says they have ALREADY visited the site or seen the flat (for example "aaye the", "dekha", "aalo hoto", "pahila", "visited"), always fill visit_done_at with when that visit happened. ' +
     'Return ONLY one JSON object with these keys: ' +
     '"outcome": one of interested, call_back, site_visit, visit_done, negotiation, booked, no_answer, not_interested, wrong_number ' +
-    '(site_visit = a future visit was agreed or fixed; visit_done = the customer already visited the site; call_back = busy, asked to call later, will think or discuss with family; interested = interested but no visit fixed; negotiation = discussing price or final terms; booked = booking confirmed; no_answer = no real conversation happened, voicemail, switched off; wrong_number = wrong person or never enquired; not_interested = clearly not interested). ' +
+    '(site_visit = a future visit was agreed or fixed; visit_done = the customer already visited the site and visit_recorded is null; call_back = busy, asked to call later, will think or discuss with family; interested = interested but no visit fixed; negotiation = discussing price or final terms; booked = booking confirmed; no_answer = no real conversation happened, voicemail, switched off; wrong_number = wrong person or never enquired; not_interested = clearly not interested). ' +
     '"temperature": hot (visit fixed, visited and liked it, negotiating, wants to buy soon), warm (interested or call back), or cold (not interested or no real conversation). ' +
     '"reason": only when outcome is not_interested or wrong_number, a short reason in English such as "Already purchased", "Budget too low", "Different location / area", "Not looking to buy now"; otherwise null. ' +
     '"note": 2 to 4 short lines in English with the main points: what the customer wants (BHK, budget, area, ready or under construction, timeline), what we promised (send details, call back) and any objection. No greetings. ' +
     '"site_visit_at": the date and time of an agreed future site visit as ISO 8601 with +05:30, otherwise null. ' +
-    '"visit_done_at": only when the customer already visited, when the visit happened as ISO 8601 with +05:30 (a day without a time means 12:00 that day; "today" or "just now" without a time means now), otherwise null. ' +
+    '"visit_done_at": if the customer already visited (a past visit, whatever the outcome), when that visit happened as ISO 8601 with +05:30 (a day without a time means 12:00 that day; "today" or "just now" without a time means now), otherwise null. ' +
     '"followup_at": when we should call or message next, as ISO 8601 with +05:30 (a callback time they gave; "tomorrow" means tomorrow 11:00; for a site visit use 1 hour before the visit), otherwise null. ' +
     '"project": the project discussed, copied exactly from the project list, otherwise null. "budget": like "70 lakh" or null. "bhk": like "2 BHK" or null. "language": the main language of the call in English (Marathi, Hindi, English, ...). ' +
     'Now it is ' + now + ' (India time). The next days are: ' + days.join('; ') + '. The past days were: ' + past.join('; ') + '. ' +
@@ -117,7 +117,18 @@ async function readCall(env, transcript, language, L, names) {
   const user = 'Customer in CRM: ' + JSON.stringify({ name: L.name || null, enquired_for: L.project || null, status: L.status || null, budget: L.budget || null, area: L.place || null, previous_note: L.last_note || null, visit_recorded: L.visit_done_at || null }) +
     '\nProject list: ' + JSON.stringify(names) + '\nTranscript (' + (language || 'unknown language') + '):\n' + transcript.slice(0, 12000);
   const raw = await runLlm(env, sys, user, 600);
-  return clean(parseJson(raw), names, language);
+  const ai = clean(parseJson(raw), names, language);
+  if (ai) {
+    const now = Date.now();
+    // a "past" visit time in the future is a misread future visit, not a visit done
+    if (ai.visit_done_at && new Date(ai.visit_done_at).getTime() > now + 3600e3) ai.visit_done_at = null;
+    const futureVisit = ai.outcome === 'site_visit' && ai.site_visit_at && new Date(ai.site_visit_at).getTime() > now;
+    // a visit that already happened and is not yet in the CRM is saved as "Site visit done"
+    if (ai.visit_done_at && !L.visit_done_at && !futureVisit && !['booked', 'not_interested', 'wrong_number'].includes(ai.outcome)) ai.outcome = 'visit_done';
+    if (ai.outcome !== 'visit_done') ai.visit_done_at = null;
+    else ai.site_visit_at = null;
+  }
+  return ai;
 }
 
 async function runLlm(env, sys, user, maxTokens = 600, wantJson = true) {
@@ -181,8 +192,8 @@ function clean(o, names, language) {
     temperature: ['hot', 'warm', 'cold'].includes(o.temperature) ? o.temperature : null,
     reason: outcome === 'not_interested' || outcome === 'wrong_number' ? s(o.reason, 120) : null,
     note: s(Array.isArray(o.note) ? o.note.join('\n') : o.note, 800),
-    site_visit_at: outcome === 'visit_done' ? null : isoOrNull(o.site_visit_at),
-    visit_done_at: outcome === 'visit_done' ? isoOrNull(o.visit_done_at) : null,
+    site_visit_at: isoOrNull(o.site_visit_at),
+    visit_done_at: isoOrNull(o.visit_done_at),
     followup_at: isoOrNull(o.followup_at),
     project,
     budget: s(o.budget, 60),
