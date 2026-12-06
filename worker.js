@@ -89,6 +89,7 @@ async function understand(env, audio, L, projects) {
   const sys = 'You fill in the CRM for Stand Tall Realty, a real estate consultancy in Pune, India, from the transcript of a phone call between our employee and a customer. ' +
     'The call can be in Marathi, Hindi, English, Hinglish or any other language. The transcript comes from speech recognition and has mistakes: Marathi is often written with Hindi spellings and words get split or misheard ' +
     '(for example "रविवारी/अविवारी" = on Sunday, "सकाळी/सकारी" = in the morning, "वाजता/वास्ता/बजे" = o\'clock, "येतो/येईन/आतो/लाये तो/आऊंगा" = I will come, "उद्या/कल" = tomorrow, "परवा/परसों" = day after tomorrow). Use common sense to understand what was really said. ' +
+    'Numbers in Marathi / Hindi: एक 1, दोन/दो 2, तीन 3, चार 4, पाच/पांच 5, सहा/छह 6, सात 7, आठ 8, नऊ/नौ 9, दहा/दस 10, अकरा/ग्यारह 11, बारा/बारह 12, साडे/साढ़े = half past, दीड/डेढ़ = 1:30, अडीच/ढाई = 2:30. Copy times exactly as said. ' +
     'Everything you write must be in English, so the whole team can read it. ' +
     'If the customer agrees to come for a site visit or to see the flat on some day or time, outcome MUST be site_visit and site_visit_at MUST be set. ' +
     'Return ONLY one JSON object with these keys: ' +
