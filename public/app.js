@@ -116,26 +116,76 @@ async function logout() {
 }
 
 // ---------- shell ----------
+// line icons (Feather, MIT licence) so the app looks the same on every phone
+const ICON = {
+  home: '<path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>',
+  users: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  cal: '<rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>',
+  chart: '<line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>',
+  grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/>',
+  bell: '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>',
+  phone: '<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/>',
+  chat: '<path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>',
+  edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>',
+  send: '<line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>',
+  pin: '<path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>',
+  search: '<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>',
+  filter: '<polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>',
+  plus: '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>',
+  back: '<line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/>',
+  chev: '<polyline points="9 18 15 12 9 6"/>',
+  redo: '<polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>',
+  userplus: '<path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/>',
+  check: '<polyline points="20 6 9 17 4 12"/>',
+  zap: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>',
+  upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>',
+  download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>',
+  shuffle: '<polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/>',
+  archive: '<polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/>',
+  building: '<rect x="4" y="2" width="16" height="20" rx="2"/><line x1="9" y1="22" x2="9" y2="18"/><line x1="15" y1="22" x2="15" y2="18"/><line x1="8" y1="6" x2="8.01" y2="6"/><line x1="16" y1="6" x2="16.01" y2="6"/><line x1="12" y1="6" x2="12.01" y2="6"/><line x1="8" y1="10" x2="8.01" y2="10"/><line x1="16" y1="10" x2="16.01" y2="10"/><line x1="12" y1="10" x2="12.01" y2="10"/><line x1="8" y1="14" x2="8.01" y2="14"/><line x1="16" y1="14" x2="16.01" y2="14"/><line x1="12" y1="14" x2="12.01" y2="14"/>',
+  key: '<path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/>',
+  logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>',
+  clip: '<path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/>',
+  trash: '<polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+  clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+  play: '<polygon points="6 4 20 12 6 20 6 4"/>',
+  inbox: '<polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+  star: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
+  flag: '<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/>',
+};
+const ic = (n, style = '') => `<svg class="i" viewBox="0 0 24 24"${style ? ` style="${style}"` : ''}>${ICON[n] || ''}</svg>`;
+const initials = (n) => { const p = String(n || '').replace(/[^\p{L}\p{N}\s]/gu, ' ').trim().split(/\s+/).filter(Boolean); return p.length ? (p[0][0] + (p.length > 1 ? p[p.length - 1][0] : '')).toUpperCase() : '?'; };
+const nowIST = () => new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
+const greet = () => { const h = Number(new Date().toLocaleString('en-US', { timeZone: 'Asia/Kolkata', hour: 'numeric', hourCycle: 'h23' })); return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; };
+const firstName = () => ((S.profile.full_name || '').trim().split(/\s+/)[0]) || 'there';
+// "Today · 6:00 PM", "Tomorrow · 11:00 AM", "Sat 12 Dec · 4:30 PM" (India time)
+function whenTxt(d) {
+  const t = new Date(d), day = (x) => new Date(x).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const diff = Math.round((new Date(day(t)) - new Date(day(new Date()))) / 864e5);
+  const w = diff === 0 ? 'Today' : diff === 1 ? 'Tomorrow' : diff === -1 ? 'Yesterday' : t.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short' });
+  return `${w} · ${t.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true }).toUpperCase()}`;
+}
+
+const TABS_AGENT = [['today', 'home', 'Today'], ['leads', 'users', 'Leads'], ['visits', 'cal', 'Visits'], ['stats', 'chart', 'Stats'], ['more', 'grid', 'More']];
+const TABS_ADMIN = [['dash', 'chart', 'Dashboard'], ['leads', 'users', 'Leads'], ['visits', 'cal', 'Visits'], ['team', 'users', 'Team'], ['more', 'grid', 'More']];
+const TITLES = { visits: 'Site visits', stats: 'My stats', dash: 'Dashboard', team: 'Team', more: 'More', import: 'Import leads', dist: 'Distribute leads', disp: 'Disposed leads', appr: 'Approvals', proj: 'Projects' };
+
 function renderShell() {
-  const tabs = isAdmin()
-    ? [['dash', '📊', 'Dashboard'], ['import', '⬆️', 'Import'], ['dist', '🔀', 'Distribute'], ['leads', '👥', 'All leads'], ['disp', '🗂️', 'Disposed'], ['team', '🧑‍💼', 'Team'], ['proj', '🏢', 'Projects']]
-    : [['today', '📞', 'Today'], ['leads', '👥', 'My leads'], ['stats', '📊', 'Stats']];
+  const tabs = isAdmin() ? TABS_ADMIN : TABS_AGENT;
+  const navTab = tabs.some(([k]) => k === S.tab) ? S.tab : 'more';
+  const title = S.tab === 'today' ? `${greet()}, ${esc(firstName())}` : S.tab === 'leads' ? (isAdmin() ? 'All leads' : 'My leads') : (TITLES[S.tab] || 'STR CRM');
   $('#app').innerHTML = `
-  <header class="top"><div class="hb">${logoSvg(40)}<div><b>STAND TALL <em>REALTY</em></b><small>${isAdmin() ? 'Admin' : esc(S.profile.full_name || S.profile.email) + (S.profile.agent_code ? ' · ' + esc(S.profile.agent_code) : '')}</small></div></div>
-  <div style="display:flex;gap:8px"><button id="bell" title="Reminders">🔔</button><button id="pw" title="Change password">🔑</button><button id="lo">Logout</button></div></header>
-  <div id="clock" style="text-align:center;font-size:13px;font-weight:600;padding:4px 0;color:#555"></div>
+  <header class="top"><div class="hb">${logoSvg(38)}<div style="min-width:0"><b>${title}</b><small id="clock"></small></div></div>
+    <button class="hbtn" id="bell" title="Reminders">${ic('bell')}</button></header>
   <div id="pushbar"></div>
   <main id="view"></main>
-  ${footerHtml()}
-  <nav class="bottom">${tabs.map(([k, ic, l]) => `<button data-t="${k}" class="${S.tab === k ? 'on' : ''}"><span>${ic}</span>${l}${k === 'today' && S.dueCount ? `<i class="badge">${S.dueCount}</i>` : ''}</button>`).join('')}</nav>`;
-  const tick = () => { const c = $('#clock'); if (c) c.textContent = '🕒 ' + new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true }) + ' IST'; };
+  <nav class="bottom">${tabs.map(([k, icn, l]) => `<button data-t="${k}" class="${navTab === k ? 'on' : ''}">${ic(icn)}${l}${k === 'today' && S.dueCount ? `<i class="badge">${S.dueCount}</i>` : ''}${k === 'more' && isAdmin() && S.pendCount ? `<i class="badge">${S.pendCount}</i>` : ''}</button>`).join('')}</nav>`;
+  const tick = () => { const c = $('#clock'); if (c) c.textContent = nowIST() + (isAdmin() ? ' · Admin' : (S.profile.agent_code ? ' · ' + S.profile.agent_code : '')); };
   tick(); clearInterval(window._clk); window._clk = setInterval(tick, 15000);
-  $('#lo').onclick = logout;
   $('#bell').onclick = onBell;
-  $('#pw').onclick = openChangePassword;
-  renderPushBar();
-  document.querySelectorAll('nav.bottom button').forEach((b) => (b.onclick = () => { S.tab = b.dataset.t; renderShell(); }));
-  const v = { today: viewToday, leads: viewLeads, stats: viewDash, dash: viewDash, import: viewImport, dist: viewDist, team: viewTeam, disp: viewDisposed, appr: viewApprovals, proj: viewProjects }[S.tab];
+  if (['today', 'dash', 'more'].includes(S.tab)) renderPushBar();
+  document.querySelectorAll('nav.bottom button').forEach((b) => (b.onclick = () => { S.tab = b.dataset.t; window.scrollTo(0, 0); renderShell(); }));
+  const v = { today: viewToday, leads: viewLeads, visits: viewVisits, stats: viewDash, dash: viewDash, more: viewMore, import: viewImport, dist: viewDist, team: viewTeam, disp: viewDisposed, appr: viewApprovals, proj: viewProjects }[S.tab] || viewMore;
   v($('#view'));
 }
 const refresh = () => renderShell();
@@ -215,7 +265,7 @@ async function loadTemplates() {
 function fillTpl(t, l) {
   const first = ((l.name || '').trim().split(/\s+/)[0]) || 'Sir/Madam';
   return t.replace(/\{name\}/g, first).replace(/\{agent\}/g, (isAdmin() ? '' : (S.profile.full_name || '')) || 'Stand Tall Realty')
-    .replace(/\{project\}/g, l.project || 'our projects in Pune').replace(/\{phone\}/g, l.phone || '');
+    .replace(/\{project\}/g, custProject(l) || 'our projects in Pune').replace(/\{phone\}/g, l.phone || '');
 }
 // ---------- Android app bridge (STApp is injected by the Stand Tall Android app) ----------
 const inApp = () => typeof window.STApp !== 'undefined';
@@ -315,18 +365,58 @@ function manageTemplates() {
 }
 
 // ---------- lead card ----------
+const srcTag = (l) => {
+  const s = String(l.source || '');
+  if (/meta|facebook|instagram/i.test(s)) return '<span class="src meta">Meta</span>';
+  if (/whatsapp/i.test(s)) return '<span class="src wa">WhatsApp</span>';
+  if (/website/i.test(s)) return '<span class="src meta">Website</span>';
+  if (/referral|walk|olx/i.test(s)) return `<span class="src">${esc(s)}</span>`;
+  return l.batch === 'auto' ? '<span class="src meta">Online</span>' : '';
+};
+const CLOSED = ['booked', 'not_interested', 'wrong_number'];
 function leadCard(l) {
-  const when = l.next_followup ? `<span class="${new Date(l.next_followup) < new Date() ? 'over' : ''}">⏰ ${fmt(l.next_followup)}</span>` : '';
+  const t = l.next_followup ? new Date(l.next_followup) : null;
+  const late = t && t < new Date() && !CLOSED.includes(l.status);
+  const when = t && !CLOSED.includes(l.status) ? `<span class="${late ? 'due' : ''}">${late ? 'Overdue · ' : ''}${l.status === 'site_visit' ? 'Visit ' : ''}${whenTxt(l.next_followup)}</span>` : '';
+  const where = [l.project, l.place && '📍 ' + l.place].filter(Boolean).map(esc).join(' · ');
   return `<div class="card lead" data-id="${l.id}">
-    <div><div class="nm">${esc(l.name || 'No name')}${l.batch === 'auto' ? ` <span class="pill online">📣 ${esc(l.source === 'Meta Ads' ? 'Meta lead' : (l.source || 'Online lead'))}</span>` : ''}</div><div class="ph">${esc(l.phone)}${l.project ? ' · ' + esc(l.project) : ''}</div>
-    ${l.place ? `<div class="ph" style="color:#14213a;font-weight:600">📍 ${esc(l.place)}</div>` : ''}
-    ${l.visit_done_at ? `<div class="ph" style="color:#0f766e;font-weight:600">🏠 Site visit done ${fmt(l.visit_done_at)}</div>` : ''}
-    <div class="sub">${l.call_count ? l.call_count + ' calls · ' : ''}${when} ${isAdmin() && l.agent ? '· ' + esc(l.agent.full_name || '') : isAdmin() ? '· Unassigned' : ''}</div></div>
-    <div style="text-align:right"><span class="pill ${l.status}">${STATUS[l.status]}</span><br><span class="pill ${l.temperature}" style="margin-top:4px">${l.temperature}</span><br><button class="wa-btn" data-id="${l.id}" title="WhatsApp">💬 WhatsApp</button></div></div>`;
+    <div class="av ${esc(l.temperature || '')}">${esc(initials(l.name || l.phone))}</div>
+    <div class="mid"><div class="nm">${esc(l.name || 'No name')} ${srcTag(l)}</div>
+      <div class="ph">${esc(l.phone)}${where ? ' · ' + where : ''}</div>
+      <div class="sub"><span class="pill ${esc(l.status)}">${STATUS[l.status] || esc(l.status)}</span>${when}</div>
+      ${l.visit_done_at ? `<div class="sub" style="color:#0f766e;font-weight:650">🏠 Site visit done ${fmt(l.visit_done_at)}</div>` : ''}
+      ${isAdmin() ? `<div class="sub">👤 ${esc(l.agent ? l.agent.full_name : 'Unassigned')}</div>` : ''}
+    </div>
+    <div class="acts"><button class="rb ph" data-call="${l.id}" title="Call">${ic('phone')}</button><button class="rb ch wa-btn" data-id="${l.id}" title="WhatsApp">${ic('chat')}</button></div></div>`;
 }
 function bindLeadCards(root, leads) {
-  root.querySelectorAll('.lead').forEach((el) => (el.onclick = () => openLead(leads.find((x) => String(x.id) === el.dataset.id))));
-  root.querySelectorAll('.wa-btn').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); openWhatsApp(leads.find((x) => String(x.id) === b.dataset.id)); }));
+  const find = (id) => leads.find((x) => String(x.id) === String(id));
+  root.querySelectorAll('.lead[data-id]').forEach((el) => (el.onclick = () => openLead(find(el.dataset.id))));
+  root.querySelectorAll('.wa-btn').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); openWhatsApp(find(b.dataset.id)); }));
+  root.querySelectorAll('[data-call]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); const l = find(b.dataset.call); if (l) showCallCard(l, false); }));
+}
+// project name that is safe to send to a customer (some societies are never named to customers)
+function findProject(name) {
+  const n = String(name || '').trim().toLowerCase();
+  if (!n) return null;
+  return S.projects.find((p) => p.name && p.name.trim().toLowerCase() === n) || S.projects.find((p) => p.name && p.name.length > 3 && (n.includes(p.name.trim().toLowerCase()) || p.name.trim().toLowerCase().includes(n)));
+}
+function custProject(l) {
+  const parts = String(l.project || '').split('/').map((x) => x.trim()).filter(Boolean);
+  return parts.map((n) => { const p = findProject(n); return /divinity/i.test(n) || (p && (p.hide_name || /divinity/i.test(p.name))) ? ((p && p.property_type) || 'the property') : n; }).join(' / ');
+}
+function visitReminder(l) {
+  const first = ((l.name || '').trim().split(/\s+/)[0]) || '';
+  const agent = (isAdmin() ? '' : S.profile.full_name || '') || 'Stand Tall Realty';
+  const t = new Date(l.next_followup);
+  const day = t.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'long', day: 'numeric', month: 'long' });
+  const time = t.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true }).toUpperCase();
+  const proj = custProject(l);
+  const p = findProject(String(l.project || '').split('/')[0]);
+  const loc = p && !p.hide_name && !/divinity/i.test(p.name) && p.location ? p.location : '';
+  return [`Hello${first ? ' ' + first : ''}, this is ${agent} from Stand Tall Realty.`, '',
+    `A quick reminder of your site visit${proj ? ' to *' + proj + '*' : ''} on *${day}* at *${time}*.`, loc && `📍 ${loc}`, '',
+    `If the time doesn't suit you, just reply here or call ${BRAND.phone}. See you there!`].filter((x) => x !== undefined && x !== false && x !== null).join('\n').replace(/\n{3,}/g, '\n\n');
 }
 const LEAD_SELECT = '*, agent:profiles!assigned_to(full_name,agent_code)';
 
@@ -334,40 +424,78 @@ const LEAD_SELECT = '*, agent:profiles!assigned_to(full_name,agent_code)';
 async function viewToday(el) {
   el.innerHTML = '<div class="empty">Loading…</div>';
   const me = S.profile.id;
-  const [due, fresh, today, online, files, ds, subs] = await Promise.all([
-    sb.from('leads').select(LEAD_SELECT).eq('assigned_to', me).lte('next_followup', endOfToday().toISOString()).order('next_followup').limit(200),
+  const [due, fresh, online, files, ds] = await Promise.all([
+    sb.from('leads').select(LEAD_SELECT).eq('assigned_to', me).lte('next_followup', endOfToday().toISOString()).order('next_followup').limit(300),
     sb.from('leads').select('id', { count: 'exact', head: true }).eq('assigned_to', me).eq('status', 'new'),
-    sb.from('calls').select('id', { count: 'exact', head: true }).eq('agent_id', me).gte('called_at', startOfToday().toISOString()),
     sb.from('leads').select(LEAD_SELECT).eq('assigned_to', me).eq('batch', 'auto').eq('status', 'new').eq('call_count', 0).order('assigned_at', { ascending: false }).limit(50),
     sb.rpc('my_files'),
     sb.rpc('day_stats', { p_since: startOfToday().toISOString() }),
-    sb.from('lead_submissions').select('*').eq('agent_id', me).order('created_at', { ascending: false }).limit(8),
   ]);
   const mine = (ds.data || []).find((x) => x.agent_id === me) || {};
   const dialed = Number(mine.dialed || 0), conn = Number(mine.connected || 0);
-  const onl = online.data || [];
+  const dueL = due.data || [], onl = online.data || [], newN = fresh.count || 0;
   const fl = (files.data || []).filter((x) => Number(x.total) > 0).slice(0, 4);
-  const leads = due.data || [];
-  S.dueCount = leads.length;
-  const badge = $('nav.bottom button[data-t="today"]');
-  if (badge && !badge.querySelector('.badge') && leads.length) badge.insertAdjacentHTML('beforeend', `<i class="badge">${leads.length}</i>`);
+  S.dueCount = dueL.length;
+  const nb = $('nav.bottom button[data-t="today"]');
+  if (nb) { const old = nb.querySelector('.badge'); if (old) old.remove(); if (dueL.length) nb.insertAdjacentHTML('beforeend', `<i class="badge">${dueL.length}</i>`); }
+  const now = Date.now(), sod = startOfToday().getTime();
+  const by = (st) => dueL.filter((l) => l.status === st);
+  const lateN = (arr) => arr.filter((l) => new Date(l.next_followup).getTime() < now).length;
+  const cb = by('call_back'), intr = by('interested'), na = by('no_answer'), neg = by('negotiation');
+  const visT = by('site_visit').filter((l) => new Date(l.next_followup).getTime() >= sod);
+  const visL = by('site_visit').filter((l) => new Date(l.next_followup).getTime() < sod);
+  const tm = (d) => new Date(d).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true }).toUpperCase();
+  const row = (id, icn, cls, title, sub, n, red) => `<button class="trow" id="${id}"><span class="ic ${cls}">${ic(icn)}</span><span class="tx"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span><span class="n ${red ? 'red' : ''}">${n}</span><span class="chev">${ic('chev')}</span></button>`;
+  const rows = [];
+  if (onl.length) rows.push(row('r-onl', 'zap', 'blue', 'New ad leads · call first', 'They just enquired. Call within 5 minutes', onl.length, true));
+  if (cb.length) rows.push(row('r-cb', 'redo', 'red', 'Call backs due', lateN(cb) ? `${lateN(cb)} overdue` : 'Due today', cb.length, lateN(cb) > 0));
+  if (visT.length) rows.push(row('r-vt', 'pin', 'green', `Site visit${visT.length > 1 ? 's' : ''} today`, visT.slice(0, 2).map((l) => `${esc(l.name || l.phone)} · ${tm(l.next_followup)}`).join(', '), visT.length));
+  if (visL.length) rows.push(row('r-vl', 'pin', 'amber', 'Visits to update', 'Did they happen? Mark done or reschedule', visL.length, true));
+  if (neg.length) rows.push(row('r-neg', 'zap', 'violet', 'Negotiation follow-ups', lateN(neg) ? `${lateN(neg)} overdue` : 'Due today', neg.length));
+  if (intr.length) rows.push(row('r-int', 'star', 'green', 'Interested · follow up', lateN(intr) ? `${lateN(intr)} overdue` : 'Due today', intr.length));
+  if (na.length) rows.push(row('r-na', 'phone', 'amber', "Didn't pick up · try again", 'Best between 11 AM and 1 PM', na.length));
+  if (newN) rows.push(row('r-new', 'userplus', 'blue', 'New leads to call', 'Not called even once', newN));
+  // next lead to call: overdue call-backs, fresh ad leads, deals in progress, then the rest that is due
+  const order = [...cb.filter((l) => new Date(l.next_followup).getTime() < now), ...onl, ...neg, ...intr, ...cb.filter((l) => new Date(l.next_followup).getTime() >= now), ...na];
+  const seen = new Set(), queue = order.filter((l) => (seen.has(l.id) ? false : seen.add(l.id)));
+  let qi = 0;
   el.innerHTML = `
-  <div class="card" style="text-align:center"><div class="note">Today's target: ${TARGET_CONN} connected calls</div>
-    <div style="font-size:44px;font-weight:800;line-height:1.1">${Math.max(0, TARGET_CONN - conn)}</div><div class="note">${conn >= TARGET_CONN ? '🎉 Target done! Keep going' : 'connected calls left'}</div>
-    <div style="height:8px;background:#e8edf3;border-radius:6px;margin:8px 0;overflow:hidden"><div style="height:8px;width:${Math.min(100, conn)}%;background:#2e9e63"></div></div>
-    <div class="note">Connected ${conn} of ${TARGET_CONN}</div></div>
-  <div class="grid">${tile(dialed, 'Calls dialed today', `data-calls="${esc(me)}"`, dialed ? conn + ' connected' : '')}${tile(fresh.count || 0, 'New leads left', goAttr({ status: 'new', sort: 'old' }))}</div>
-  ${fl.length ? `<h2>📁 My calling files</h2>${fl.map((x) => { const t = Number(x.total), c = Number(x.called), pct = t ? Math.round((c / t) * 100) : 0; return `<div class="card"><b>${esc(x.batch)}</b><div class="note">${c} called · ${t - c} left of ${t}</div><div style="height:8px;background:#e8edf3;border-radius:6px;margin-top:6px;overflow:hidden"><div style="height:8px;width:${pct}%;background:var(--green,#2e9e63)"></div></div></div>`; }).join('')}` : ''}
-  ${onl.length ? `<h2>📣 New online leads (${onl.length}) · call these first</h2>${onl.map(leadCard).join('')}` : ''}
-  <button class="btn ghost block sm" id="refl" style="margin-bottom:8px">＋ Add my own lead (referral)</button>
-  ${(subs.data || []).filter((x) => x.status !== 'approved' || Date.now() - new Date(x.decided_at) < 864e5 * 2).length ? `<h2>📝 My referral leads</h2>${(subs.data || []).filter((x) => x.status !== 'approved' || Date.now() - new Date(x.decided_at) < 864e5 * 2).map((x) => `<div class="card"><b>${esc(x.name || x.phone)}</b> · ${esc(x.phone)}<div class="note">${x.status === 'pending' ? '⏳ Waiting for admin approval' : x.status === 'approved' ? '✅ Approved. It is in your list now' : '❌ Rejected' + (x.reject_reason ? ': ' + esc(x.reject_reason) : '')}</div></div>`).join('')}` : ''}
-  <button class="btn gold block" id="next">▶ Call next new lead</button>
-  <h2>Follow-ups due (${leads.length})</h2>
-  ${leads.length ? leads.map(leadCard).join('') : '<div class="empty">No follow-ups due. Good job! 🎉</div>'}`;
-  bindLeadCards(el, leads.concat(onl));
-  bindGo(el);
+  <button class="target" id="tgt"><div class="t1"><span class="muted" style="font-size:13px;font-weight:650">Today's target · ${TARGET_CONN} connected calls</span><span class="muted" style="font-size:12.5px">${dialed} dialed</span></div>
+    <div class="big">${Math.max(0, TARGET_CONN - conn)}<span>${conn >= TARGET_CONN ? 'target done! 🎉' : 'connected calls left'}</span></div>
+    <div class="pbar ${conn >= TARGET_CONN ? 'done' : ''}"><i style="width:${Math.min(100, (conn / TARGET_CONN) * 100)}%"></i></div>
+    <div class="muted" style="font-size:12.5px">Connected ${conn} of ${TARGET_CONN} · tap to see today's calls</div></button>
+  <div class="sec"><h2>Do these now</h2>${dueL.length ? `<button class="link" id="r-all">All due (${dueL.length})</button>` : ''}</div>
+  ${rows.length ? `<div class="todo-list">${rows.join('')}</div>` : '<div class="card" style="text-align:center"><b>All caught up 🎉</b><div class="note">No follow-ups due and no new leads waiting.</div></div>'}
+  <div id="nextwrap"></div>
+  <button class="cta" id="next">${ic('play', 'fill:#fff;stroke:#fff')} Start calling new leads</button>
+  ${fl.length ? `<div class="sec"><h2>My calling files</h2></div>${fl.map((x) => { const t = Number(x.total), c = Number(x.called), pct = t ? Math.round((c / t) * 100) : 0; return `<div class="card"><b>${esc(x.batch)}</b><div class="note">${c} called · ${t - c} left of ${t}</div><div class="pbar" style="margin:6px 0 0"><i style="width:${pct}%"></i></div></div>`; }).join('')}` : ''}`;
+  const drawNext = () => {
+    const w = $('#nextwrap'); if (!w) return;
+    const l = queue[qi];
+    if (!l) { w.innerHTML = ''; return; }
+    const t = l.next_followup ? new Date(l.next_followup) : null;
+    w.innerHTML = `<div class="sec"><h2>Call next</h2>${queue.length > 1 ? `<button class="link" id="nskip">Skip (${qi + 1}/${queue.length})</button>` : ''}</div>
+    <div class="nextcard"><div class="who" id="nopen" style="cursor:pointer"><div class="av ${esc(l.temperature || '')}">${esc(initials(l.name || l.phone))}</div><div class="nmx"><b>${esc(l.name || 'No name')}</b><small>${esc([l.project, l.place].filter(Boolean).join(' · ') || l.phone)}</small></div><span class="pill ${esc(l.status)}">${STATUS[l.status]}</span></div>
+      ${t ? `<div class="note" style="margin:8px 0 0">${t.getTime() < now ? '<span class="over">Overdue</span> · ' : ''}${whenTxt(l.next_followup)}</div>` : ''}
+      ${l.last_note ? `<div class="ainote"><b>Last note:</b> ${esc(l.last_note)}</div>` : ''}
+      <div class="btns"><button class="btn" id="ncall">${ic('phone')} Call</button><button class="btn wa" id="nwa">${ic('chat')} WhatsApp</button></div></div>`;
+    $('#ncall').onclick = () => showCallCard(l, false);
+    $('#nwa').onclick = () => openWhatsApp(l);
+    $('#nopen').onclick = () => openLead(l);
+    if ($('#nskip')) $('#nskip').onclick = () => { qi = (qi + 1) % queue.length; drawNext(); };
+  };
+  drawNext();
+  const go = (id, p) => { const b = $('#' + id); if (b) b.onclick = () => goLeads(p); };
+  go('r-onl', { status: 'new', batch: 'auto', sort: 'new', title: 'New ad leads · call first' });
+  go('r-cb', { status: 'call_back', fu: 'due', sort: 'fu', title: 'Call backs due' });
+  go('r-neg', { status: 'negotiation', fu: 'due', sort: 'fu', title: 'Negotiation follow-ups' });
+  go('r-int', { status: 'interested', fu: 'due', sort: 'fu', title: 'Interested · follow up' });
+  go('r-na', { status: 'no_answer', fu: 'due', sort: 'fu', title: "Didn't pick up · try again" });
+  go('r-new', { status: 'new', sort: 'old', title: 'New leads to call' });
+  go('r-all', { status: 'all', fu: 'due', sort: 'fu', title: 'All follow-ups due' });
+  ['r-vt', 'r-vl'].forEach((id) => { const b = $('#' + id); if (b) b.onclick = () => { S.visSeg = id === 'r-vl' ? 'late' : 'up'; S.tab = 'visits'; window.scrollTo(0, 0); renderShell(); }; });
+  $('#tgt').onclick = () => openCalls(me, '');
   $('#next').onclick = callNext;
-  $('#refl').onclick = () => openAddLead(() => viewToday(el));
 }
 
 const skipped = [];
@@ -412,35 +540,24 @@ async function viewLeads(el) {
   const savedView = getPref('leadView', '');
   const defStatus = ['active', 'all'].includes(savedView) ? savedView : (isAdmin() ? 'all' : 'active');
   const sortPref = getPref('leadSort', 'new');
-  // a Stats/Dashboard tile can open this list already filtered (S.preset = 'booked' or { status, temp, fu, agent, sort })
+  // a number on Today / Stats / Dashboard can open this list already filtered (S.preset = 'booked' or { status, temp, fu, agent, batch, sort, title })
   const pre = typeof S.preset === 'string' ? { status: S.preset } : (S.preset || {});
   S.preset = null;
-  const f = { q: '', status: pre.status || defStatus, temp: pre.temp || '', agent: pre.agent || '', batch: '', project: '', fu: pre.fu || '', added: '', sort: LEAD_SORTS[pre.sort] ? pre.sort : (LEAD_SORTS[sortPref] ? sortPref : 'new') };
+  const f = { q: '', status: pre.status || defStatus, temp: pre.temp || '', agent: pre.agent || '', batch: pre.batch || '', project: '', fu: pre.fu || '', added: '', sort: LEAD_SORTS[pre.sort] ? pre.sort : (LEAD_SORTS[sortPref] ? sortPref : 'new') };
   let ptitle = pre.title || '', firstLoad = true;
-  const chips = [['active', 'Active'], ['all', 'All'], ['new', 'Not called yet'], ['interested', 'Interested'], ['call_back', 'Call back'], ['no_answer', 'No answer'], ['site_visit', 'Visit booked'], ['visit_done', '🏠 Visit done'], ['negotiation', 'Negotiation'], ['booked', '✅ Booked']];
+  const TABS = [['active', 'Active'], ['all', 'All'], ['new', 'New'], ['call_back', 'Call back'], ['interested', 'Interested'], ['no_answer', 'No answer'], ['site_visit', 'Visit booked'], ['visit_done', 'Visit done'], ['negotiation', 'Negotiation'], ['booked', 'Booked'], ['not_interested', 'Not interested'], ['wrong_number', 'Wrong number']];
   el.innerHTML = `
-  <button class="btn gold block sm" id="addl" style="margin-bottom:8px">＋ Add lead</button>
-  <input id="q" type="text" placeholder="Search name, phone or society">
-  <div class="chips" id="qc" style="margin-top:8px">${chips.map(([k, v]) => `<button class="chip" data-k="${k}">${v}</button>`).join('')}</div>
-  <div class="row" style="margin-top:8px">
-    <select id="fs"><option value="active">Active leads</option><option value="all">All leads</option>${Object.entries(STATUS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
-    <select id="ft"><option value="">All temperatures</option><option value="hot">Hot</option><option value="warm">Warm</option><option value="cold">Cold</option></select>
+  <div class="lhead">
+    <div class="search"><div class="f">${ic('search')}<input id="q" type="search" placeholder="Search name, phone or society" autocomplete="off"></div><button class="fb" id="fbtn" title="Filters">${ic('filter')}<i id="fcnt" style="display:none"></i></button></div>
+    <div class="tabs" id="qc">${TABS.map(([k, v]) => `<button class="tab" data-k="${k}">${v}<i></i></button>`).join('')}</div>
+    <div class="qf" id="qf"><button class="qc" data-q="due">${ic('clock', 'width:14px;height:14px')} Due now</button><button class="qc hot" data-q="hot">🔥 Hot</button><button class="qc" data-q="warm">Warm</button><button class="qc" data-q="cold">Cold</button><button class="qc" data-q="auto">📣 Ad leads</button>${isAdmin() ? '<button class="qc" data-q="none">Unassigned</button>' : ''}</div>
   </div>
-  <div class="row" style="margin-top:8px">
-    <select id="fo">${Object.entries(LEAD_SORTS).map(([k, [l]]) => `<option value="${k}">↕ ${l}</option>`).join('')}</select>
-    <select id="fp"><option value="">All projects</option></select>
-  </div>
-  <div class="row" style="margin-top:8px">
-    <select id="ff"><option value="">Any follow-up</option><option value="due">Due now (overdue + today)</option><option value="overdue">Follow-up overdue</option><option value="today">Follow-up today</option><option value="week">Follow-up next 7 days</option><option value="none">No follow-up set</option></select>
-    <select id="fd"><option value="">Added any time</option><option value="today">Added today</option><option value="7">Added last 7 days</option><option value="30">Added last 30 days</option></select>
-  </div>
-  ${isAdmin() ? `<select id="fa" style="margin-top:8px"><option value="">All agents</option><option value="none">Unassigned</option>${S.agents.filter(isAgent).map((a) => `<option value="${a.id}">${esc(a.full_name || a.email)}</option>`).join('')}</select>
-  <select id="fb" style="margin-top:8px"><option value="">All upload batches</option></select>
-  <div class="row" style="margin-top:8px"><button class="btn ghost sm" id="exp">⬇ Export to Excel</button><button class="btn red sm" id="delall">🗑 Delete listed leads</button></div>` : ''}
-  <div class="note" id="cnt" style="margin-top:10px"></div>
-  <div id="list" style="margin-top:6px"></div><button class="btn ghost block" id="more" style="display:none">Load more</button>`;
-  let page = 0, all = [];
-  const filtered = () => Boolean(f.q || f.status !== defStatus || f.temp || f.agent || f.batch || f.project || f.fu || f.added);
+  <div class="sortrow"><div id="cnt"></div><button id="sortb"></button></div>
+  <div id="list"></div><button class="btn ghost block" id="more" style="display:none;margin-top:4px">Load more</button>
+  <button class="fab" id="addl" title="Add a lead">${ic('plus')}</button>`;
+  let page = 0, all = [], statRows = null, projNames = [], batchNames = [];
+  const extraFilters = () => [f.temp, f.project, f.fu, f.added, f.agent, f.batch].filter(Boolean).length;
+  const filtered = () => Boolean(f.q || f.status !== defStatus || extraFilters());
   const filt = (q) => {
     if (f.batch) q = q.eq('batch', f.batch);
     if (f.q) { const t = f.q.replace(/[,()]/g, ' '); q = q.or(`name.ilike.%${t}%,place.ilike.%${t}%,phone_norm.ilike.%${t.replace(/\D/g, '') || t}%`); }
@@ -461,67 +578,102 @@ async function viewLeads(el) {
     return q;
   };
   const query = (from, to) => LEAD_SORTS[f.sort][1].reduce((q, [c, o]) => q.order(c, o), filt(sb.from('leads').select(LEAD_SELECT, { count: 'exact' }))).range(from, to);
+  // counts on the stage tabs (shown when only stage / temperature / agent filters are used, so they always match the list)
+  const paintCounts = () => {
+    const plain = statRows && !f.q && !f.project && !f.fu && !f.added && !f.batch;
+    const rows = plain ? statRows.filter((r) => (!f.agent || (f.agent === 'none' ? r.assigned_to === null : r.assigned_to === f.agent)) && (!f.temp || r.temperature === f.temp)) : [];
+    const sum = (fn) => rows.filter(fn).reduce((s, r) => s + Number(r.n), 0);
+    document.querySelectorAll('#qc .tab').forEach((t) => {
+      const k = t.dataset.k;
+      t.querySelector('i').textContent = plain ? (k === 'all' ? sum(() => true) : k === 'active' ? sum((r) => ACTIVE_STATUSES.includes(r.status)) : sum((r) => r.status === k)) : '';
+    });
+  };
+  const syncUi = () => {
+    document.querySelectorAll('#qc .tab').forEach((c) => c.classList.toggle('on', c.dataset.k === f.status));
+    const on = { due: f.fu === 'due', hot: f.temp === 'hot', warm: f.temp === 'warm', cold: f.temp === 'cold', auto: f.batch === 'auto', none: f.agent === 'none' };
+    document.querySelectorAll('#qf .qc').forEach((c) => c.classList.toggle('on', !!on[c.dataset.q]));
+    const n = extraFilters(); $('#fcnt').textContent = n; $('#fcnt').style.display = n ? 'grid' : 'none';
+    $('#sortb').innerHTML = `Sort: <b>${LEAD_SORTS[f.sort][0]}</b> ▾`;
+    const act = $('#qc .tab.on'); if (act && act.scrollIntoView) act.scrollIntoView({ block: 'nearest', inline: 'center' });
+    paintCounts();
+  };
   const load = async (reset) => {
     if (reset) { page = 0; all = []; $('#list').innerHTML = '<div class="empty">Loading…</div>'; if (!firstLoad) ptitle = ''; }
     const jump = firstLoad && ptitle; firstLoad = false;
     const { data, error, count } = await query(page * PAGE, page * PAGE + PAGE - 1);
     if (error) return toast(error.message);
     all = all.concat(data);
-    $('#list').innerHTML = all.length ? all.map(leadCard).join('') : '<div class="empty">No leads found</div>';
+    $('#list').innerHTML = all.length ? all.map(leadCard).join('') : `<div class="empty">No leads here${filtered() ? '. <a href="#" id="clr2" style="color:var(--blue);font-weight:650">Clear filters</a>' : ''}</div>`;
     bindLeadCards($('#list'), all);
-    $('#more').style.display = data.length === PAGE ? 'block' : 'none';
-    if (typeof count === 'number') $('#cnt').innerHTML = `${ptitle ? `<span class="ptitle">${esc(ptitle)}</span>` : ''}<b>${count}</b> lead${count === 1 ? '' : 's'}${filtered() ? ' · <a href="#" id="clr" style="color:#0f766e;font-weight:600">Clear filters</a>' : ''}`;
-    // opened from a number on Stats: go straight to the leads, the filters stay just above
-    if (jump) window.scrollTo({ top: Math.max(0, $('#cnt').getBoundingClientRect().top + window.scrollY - 100) });
+    if ($('#clr2')) $('#clr2').onclick = (e) => { e.preventDefault(); clearAll(); };
+    $('#more').style.display = data.length === PAGE ? 'flex' : 'none';
+    if (typeof count === 'number') $('#cnt').innerHTML = `${ptitle ? `<span class="ptitle">${esc(ptitle)}</span>` : ''}<b>${count}</b> lead${count === 1 ? '' : 's'}${filtered() ? ' · <a href="#" id="clr" style="color:var(--blue);font-weight:650">Clear filters</a>' : ''}`;
     if ($('#clr')) $('#clr').onclick = (e) => { e.preventDefault(); clearAll(); };
+    if (jump) window.scrollTo({ top: 0 });
     page++;
   };
-  const syncUi = () => {
-    $('#fs').value = f.status; $('#ft').value = f.temp; $('#fo').value = f.sort; $('#fp').value = f.project; $('#ff').value = f.fu; $('#fd').value = f.added;
-    if ($('#fa')) $('#fa').value = f.agent;
-    if ($('#fb')) $('#fb').value = f.batch;
-    document.querySelectorAll('#qc .chip').forEach((c) => c.classList.toggle('on', c.dataset.k === f.status));
-  };
   const clearAll = () => { Object.assign(f, { q: '', status: defStatus, temp: '', agent: '', batch: '', project: '', fu: '', added: '' }); $('#q').value = ''; syncUi(); load(true); };
+  const rememberView = () => { if (['active', 'all'].includes(f.status)) setPref('leadView', f.status); };
   $('#more').onclick = () => load(false);
   let t;
-  $('#q').oninput = (e) => { clearTimeout(t); t = setTimeout(() => { f.q = e.target.value.trim(); load(true); }, 350); };
-  const bind = (id, key, after) => { $(id).onchange = (e) => { f[key] = e.target.value; if (after) after(); syncUi(); load(true); }; };
-  const rememberView = () => { if (['active', 'all'].includes(f.status)) setPref('leadView', f.status); };
-  bind('#fs', 'status', rememberView); bind('#ft', 'temp'); bind('#fp', 'project'); bind('#ff', 'fu'); bind('#fd', 'added');
-  bind('#fo', 'sort', () => setPref('leadSort', f.sort));
-  document.querySelectorAll('#qc .chip').forEach((c) => (c.onclick = () => { f.status = c.dataset.k; rememberView(); syncUi(); load(true); }));
-  // project list: every project name found on these leads ("ARV / Divinity" counts for both)
-  sb.from('leads').select('project').not('project', 'is', null).limit(5000).then(({ data }) => {
-    const names = [...new Set((data || []).flatMap((x) => String(x.project).split('/').map((n) => n.trim())).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-    $('#fp').insertAdjacentHTML('beforeend', names.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join(''));
-    $('#fp').value = f.project;
-  });
-  syncUi();
-  if (isAdmin()) {
-    bind('#fa', 'agent');
-    $('#exp').onclick = openExport;
-    bind('#fb', 'batch');
-    sb.from('leads').select('batch').not('batch', 'is', null).limit(5000).then(({ data }) => {
-      const names = [...new Set((data || []).map((x) => x.batch))].sort();
-      $('#fb').insertAdjacentHTML('beforeend', names.map((b) => `<option value="${esc(b)}">${esc(b)}</option>`).join(''));
-      $('#fb').value = f.batch;
-    });
-    $('#delall').onclick = async () => {
-      const { count, error: ce } = await filt(sb.from('leads').select('id', { count: 'exact', head: true }));
-      if (ce) return toast(ce.message);
-      if (!count) return toast('No leads to delete');
-      const hasFilter = f.q || (f.status && f.status !== 'all') || f.temp || f.agent || f.batch || f.project || f.fu || f.added;
-      const word = window.prompt(`This will permanently delete ${count} lead(s)${hasFilter ? ' matching your current filters' : ' (ALL leads in the CRM!)'} together with their call history.\n\nType DELETE to confirm.`);
-      if (word !== 'DELETE') return toast('Cancelled');
-      const { error } = await filt(sb.from('leads').delete());
-      if (error) return toast(error.message);
-      toast(count + ' leads deleted');
-      load(true);
+  $('#q').oninput = (e) => { clearTimeout(t); t = setTimeout(() => { f.q = e.target.value.trim(); syncUi(); load(true); }, 350); };
+  document.querySelectorAll('#qc .tab').forEach((c) => (c.onclick = () => { f.status = c.dataset.k; rememberView(); syncUi(); load(true); }));
+  document.querySelectorAll('#qf .qc').forEach((c) => (c.onclick = () => {
+    const k = c.dataset.q;
+    if (k === 'due') f.fu = f.fu === 'due' ? '' : 'due';
+    else if (k === 'auto') f.batch = f.batch === 'auto' ? '' : 'auto';
+    else if (k === 'none') f.agent = f.agent === 'none' ? '' : 'none';
+    else f.temp = f.temp === k ? '' : k;
+    syncUi(); load(true);
+  }));
+  $('#sortb').onclick = () => {
+    openSheet(`<h3>Sort leads</h3><div class="menu" style="margin-top:10px">${Object.entries(LEAD_SORTS).map(([k, [l]]) => `<button class="trow" data-s="${k}"><span class="tx"><b>${l}</b></span>${f.sort === k ? `<span style="color:var(--blue)">${ic('check')}</span>` : ''}</button>`).join('')}</div>`);
+    document.querySelectorAll('#sheet-root [data-s]').forEach((b) => (b.onclick = () => { f.sort = b.dataset.s; setPref('leadSort', f.sort); closeSheet(); syncUi(); load(true); }));
+  };
+  const opt = (v, l, cur) => `<option value="${esc(v)}" ${String(cur) === String(v) ? 'selected' : ''}>${esc(l)}</option>`;
+  $('#fbtn').onclick = () => {
+    openSheet(`<h3>Filters</h3>
+      <label>Stage</label><select id="fs">${opt('active', 'Active leads', f.status)}${opt('all', 'All leads', f.status)}${Object.entries(STATUS).map(([k, v]) => opt(k, v, f.status)).join('')}</select>
+      <div class="row"><div><label>Temperature</label><select id="ft">${opt('', 'Any', f.temp)}${opt('hot', 'Hot', f.temp)}${opt('warm', 'Warm', f.temp)}${opt('cold', 'Cold', f.temp)}</select></div>
+        <div><label>Added</label><select id="fd">${opt('', 'Any time', f.added)}${opt('today', 'Today', f.added)}${opt('7', 'Last 7 days', f.added)}${opt('30', 'Last 30 days', f.added)}</select></div></div>
+      <label>Project</label><select id="fp">${opt('', 'All projects', f.project)}${projNames.map((n) => opt(n, n, f.project)).join('')}</select>
+      <label>Follow-up</label><select id="ff">${opt('', 'Any time', f.fu)}${opt('due', 'Due now (overdue + today)', f.fu)}${opt('overdue', 'Overdue', f.fu)}${opt('today', 'Today', f.fu)}${opt('week', 'Next 7 days', f.fu)}${opt('none', 'No follow-up set', f.fu)}</select>
+      ${isAdmin() ? `<label>Agent</label><select id="fa">${opt('', 'All agents', f.agent)}${opt('none', 'Unassigned', f.agent)}${S.agents.filter(isAgent).map((a) => opt(a.id, a.full_name || a.email, f.agent)).join('')}</select>
+        <label>Upload batch</label><select id="fb">${opt('', 'All batches', f.batch)}${batchNames.map((b) => opt(b, b === 'auto' ? 'Online ad leads (auto)' : b, f.batch)).join('')}</select>`
+        : `<label>Source</label><select id="fb">${opt('', 'All leads', f.batch)}${opt('auto', 'Online ad leads', f.batch)}</select>`}
+      <label>Sort by</label><select id="fo">${Object.entries(LEAD_SORTS).map(([k, [l]]) => opt(k, l, f.sort)).join('')}</select>
+      <div class="row" style="margin-top:16px"><button class="btn ghost" id="fclr">Clear all</button><button class="btn gold" id="fapply">Show leads</button></div>
+      ${isAdmin() ? `<div class="row" style="margin-top:10px"><button class="btn ghost sm" id="exp">${ic('download', 'width:16px;height:16px')} Export to Excel</button><button class="btn red sm" id="delall">${ic('trash', 'width:16px;height:16px')} Delete listed</button></div>` : ''}`);
+    $('#fapply').onclick = () => {
+      Object.assign(f, { status: $('#fs').value, temp: $('#ft').value, added: $('#fd').value, project: $('#fp').value, fu: $('#ff').value, batch: $('#fb').value, sort: $('#fo').value });
+      if (isAdmin()) f.agent = $('#fa').value;
+      setPref('leadSort', f.sort); rememberView(); closeSheet(); syncUi(); load(true);
     };
-  }
+    $('#fclr').onclick = () => { closeSheet(); clearAll(); };
+    if (isAdmin()) {
+      $('#exp').onclick = () => { closeSheet(); openExport(); };
+      $('#delall').onclick = async () => {
+        const { count, error: ce } = await filt(sb.from('leads').select('id', { count: 'exact', head: true }));
+        if (ce) return toast(ce.message);
+        if (!count) return toast('No leads to delete');
+        const hasFilter = f.q || (f.status && f.status !== 'all') || f.temp || f.agent || f.batch || f.project || f.fu || f.added;
+        const word = window.prompt(`This will permanently delete ${count} lead(s)${hasFilter ? ' matching your current filters' : ' (ALL leads in the CRM!)'} together with their call history.\n\nType DELETE to confirm.`);
+        if (word !== 'DELETE') return toast('Cancelled');
+        const { error } = await filt(sb.from('leads').delete());
+        if (error) return toast(error.message);
+        closeSheet(); toast(count + ' leads deleted'); statRows = null; sb.rpc('lead_stats').then(({ data }) => { statRows = data || []; paintCounts(); }); load(true);
+      };
+    }
+  };
   $('#addl').onclick = () => openAddLead(() => load(true));
+  syncUi();
   load(true);
+  sb.rpc('lead_stats').then(({ data }) => { statRows = data || []; paintCounts(); });
+  // project names found on the leads ("ARV / Divinity" counts for both), batches for the admin filter
+  sb.from('leads').select('project').not('project', 'is', null).limit(5000).then(({ data }) => {
+    projNames = [...new Set((data || []).flatMap((x) => String(x.project).split('/').map((n) => n.trim())).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  });
+  if (isAdmin()) sb.from('leads').select('batch').not('batch', 'is', null).limit(5000).then(({ data }) => { batchNames = [...new Set((data || []).map((x) => x.batch))].sort(); });
 }
 
 function openExport() {
@@ -592,32 +744,64 @@ async function exportAll(o = {}) {
 }
 
 // ---------- lead detail ----------
+// full-screen page (lead details); closeSheet() closes it like a sheet
+function openPage(html) {
+  $('#sheet-root').innerHTML = `<div class="pagewrap"><div class="page">${html}</div></div>`;
+}
+const STAGES = [['new', 'New'], ['talk', 'Interested'], ['site_visit', 'Visit booked'], ['visit_done', 'Visit done'], ['negotiation', 'Negotiation'], ['booked', 'Booked']];
+const stageIdx = (l) => { const m = { new: 0, no_answer: 0, call_back: 1, interested: 1, site_visit: 2, visit_done: 3, negotiation: 4, booked: 5 }; let i = m[l.status] ?? 0; if (l.visit_done_at && i < 3 && l.status !== 'site_visit') i = 3; return i; };
+const NEXT_LBL = { site_visit: 'Site visit', call_back: 'Call back', interested: 'Follow-up call', no_answer: 'Call again', negotiation: 'Negotiation follow-up', visit_done: 'Follow-up after the visit', new: 'First call' };
+function histItem(c, l) {
+  const conn = c.duration_sec != null ? c.duration_sec > 0 : !['no_answer', 'wrong_number'].includes(c.outcome);
+  return `<div class="hist ${['booked', 'visit_done', 'site_visit'].includes(c.outcome) ? 'ok' : conn ? '' : 'no'}"><b>${STATUS[c.outcome] || esc(c.outcome)}</b>${c.temperature ? ` <span class="pill ${esc(c.temperature)}">${esc(c.temperature)}</span>` : ''}
+    <small>${fmt(c.called_at)} · ${esc(c.by ? c.by.full_name : (c.agent_name || 'Former agent'))}${c.duration_sec != null ? (c.duration_sec > 0 ? ' · 📞 ' + fmtDur(c.duration_sec) : ' · not connected') : ''}${c.followup_at ? ' · next ' + fmt(c.followup_at) : ''}</small>
+    ${c.note ? `<div style="margin-top:4px">${esc(c.note)}</div>` : ''}
+    ${c.visit_done_at ? `<div style="margin-top:3px"><b>🏠 Site visit done: ${fmt(c.visit_done_at)}</b></div>` : ''}
+    ${c.ai_summary && c.ai_summary.note ? `<div class="note">🤖 ${esc(c.ai_summary.note)}</div>` : ''}
+    ${c.transcript ? `<details style="margin-top:4px"><summary class="note">📝 Full call in English${c.ai_summary && c.ai_summary.language ? ' (spoken in ' + esc(c.ai_summary.language) + ')' : ''}</summary><div class="note" style="white-space:pre-wrap">${esc((c.ai_summary && c.ai_summary.transcript_en) || c.transcript)}</div></details>` : ''}
+    ${c.recording_path ? `<div style="margin-top:6px"><button class="btn ghost sm" data-play="${esc(c.recording_path)}">▶ Play recording</button></div>` : ((c.agent_id === S.profile.id || isAdmin()) && Date.now() - new Date(c.called_at).getTime() < 3 * 864e5 && c.duration_sec !== 0 ? `<div style="margin-top:6px"><button class="btn ghost sm" data-attach="${c.id}" data-lead="${l.id}">🎙 Add recording</button></div>` : '')}
+  </div>`;
+}
 async function openLead(l) {
   if (!l) return;
-  openSheet('<div class="empty">Loading…</div>');
+  openPage('<div class="empty" style="padding-top:90px">Loading…</div>');
   const { data: hist } = await sb.from('calls').select('*, by:profiles!agent_id(full_name)').eq('lead_id', l.id).order('called_at', { ascending: false });
-  const extra = Object.entries(l.extra || {});
-  const waNum = fullNum(l).replace('+', '');
-  openSheet(`
-    <h3>${esc(l.name || 'No name')}</h3>
-    <div><span class="pill ${l.status}">${STATUS[l.status]}</span> <span class="pill ${l.temperature}">${l.temperature}</span></div>
-    <div class="kv"><span>Phone</span><span>${esc(l.phone)}</span>
-      ${l.place ? `<span>📍 From</span><span><b>${esc(l.place)}</b></span>` : ''}
-      ${l.project ? `<span>Project</span><span>${esc(l.project)}</span>` : ''}${l.source ? `<span>Source</span><span>${esc(l.source)}</span>` : ''}${l.budget ? `<span>Budget</span><span>${esc(l.budget)}</span>` : ''}
-      ${l.next_followup ? `<span>Follow-up</span><span>${fmt(l.next_followup)}</span>` : ''}
-      ${l.visit_done_at ? `<span>🏠 Site visit done</span><span><b>${fmt(l.visit_done_at)}</b></span>` : ''}
-      ${isAdmin() ? `<span>Agent</span><span>${esc(l.agent ? l.agent.full_name : 'Unassigned')}</span>` : ''}
-      ${extra.map(([k, v]) => `<span>${esc(k)}</span><span>${esc(v)}</span>`).join('')}</div>
-    <div class="row" style="margin:12px 0"><button class="btn green" id="dial">📞 Call</button>
-      <button class="btn ghost" id="wa">💬 WhatsApp</button></div>
-    <button class="btn ghost block sm" id="shp" style="margin-bottom:6px">📤 Share project details on WhatsApp</button>
-    <button class="btn ghost block sm" id="vdone" style="margin-bottom:6px">🏠 Site visit done</button>
-    <button class="btn ghost block sm" id="logm">Log a call manually</button>
+  const H = hist || [];
+  const extra = Object.entries(l.extra || {}).filter(([, v]) => v !== null && v !== '');
+  const closed = ['not_interested', 'wrong_number'].includes(l.status), si = stageIdx(l);
+  const lastAi = H.find((c) => c.ai_summary && c.ai_summary.note);
+  const t = l.next_followup && !CLOSED.includes(l.status) ? new Date(l.next_followup) : null;
+  const late = t && t < new Date();
+  const tcls = { hot: 'h', warm: 'w', cold: 'c' }[l.temperature] || '';
+  openPage(`
+  <div class="ptop">
+    <div class="pbar2"><button class="iconb" id="cl" title="Back">${ic('back')}</button><span class="t">Lead</span>${isAdmin() ? `<button class="iconb" id="dl" title="Delete this lead" style="color:var(--red)">${ic('trash')}</button>` : '<span style="width:40px"></span>'}</div>
+    <div class="prof"><div class="av ${esc(l.temperature || '')}">${esc(initials(l.name || l.phone))}</div><div style="min-width:0"><h1>${esc(l.name || 'No name')}</h1><div class="phn">${esc(l.phone)}${l.place ? ' · 📍 ' + esc(l.place) : ''}</div></div></div>
+    <div class="pchips">${l.project ? `<span class="pchip m">${esc(l.project)}</span>` : ''}${l.temperature ? `<span class="pchip ${tcls}">${esc(l.temperature[0].toUpperCase() + l.temperature.slice(1))}</span>` : ''}<span class="pill ${esc(l.status)}" style="border-radius:8px;padding:4px 9px;font-size:12px">${STATUS[l.status] || esc(l.status)}</span>${l.source ? `<span class="pchip">${esc(l.source)}</span>` : ''}${l.budget ? `<span class="pchip">💰 ${esc(l.budget)}</span>` : ''}</div>
+    ${closed ? `<div class="closed">Closed · ${STATUS[l.status]}</div>` : `<div class="stages">${STAGES.map(([, n], i) => `<div class="stg ${i < si ? 'done' : i === si ? 'cur' : ''}"><div class="d">${i < si ? ic('check') : ''}</div>${n}</div>`).join('')}</div>`}
+  </div>
+  <div class="grid4">
+    <button class="g4" id="dial"><span class="ic blue">${ic('phone')}</span>Call</button>
+    <button class="g4" id="wa"><span class="ic green">${ic('chat')}</span>WhatsApp</button>
+    <button class="g4" id="logm"><span class="ic amber">${ic('edit')}</span>Update</button>
+    <button class="g4" id="shp"><span class="ic blue">${ic('send')}</span>Send project</button>
+  </div>
+  ${t ? `<div class="pcard"><h3>Next step</h3><div class="nstep"><span class="ic ${late ? 'red' : l.status === 'site_visit' ? 'green' : 'blue'}">${ic(l.status === 'site_visit' ? 'pin' : 'clock')}</span><div style="flex:1;min-width:0"><b>${NEXT_LBL[l.status] || 'Follow-up'}</b><small>${late ? '<span class="over">Overdue · </span>' : ''}${whenTxt(l.next_followup)}</small></div></div>
+    ${l.status === 'site_visit' ? `<button class="btn wa block sm" id="vrem" style="margin-top:10px">${ic('chat', 'width:16px;height:16px')} Send visit reminder on WhatsApp</button>` : ''}</div>` : ''}
+  ${lastAi || l.last_note ? `<div class="pcard"><h3>${ic('zap', 'width:15px;height:15px;color:var(--blue)')} ${lastAi ? 'AI note from the last call' : 'Last note'}</h3><div style="font-size:14px;line-height:1.5">${esc(lastAi ? lastAi.ai_summary.note : l.last_note)}</div>${lastAi ? `<div class="note">${lastAi.ai_summary.language ? 'Spoken in ' + esc(lastAi.ai_summary.language) + ' · ' : ''}${fmt(lastAi.called_at)}</div>` : ''}</div>` : ''}
+  <div class="pcard"><h3>Details</h3><div class="kv">
+    <span>Phone</span><span>${esc(l.phone)}</span>
+    ${l.place ? `<span>📍 From</span><span><b>${esc(l.place)}</b></span>` : ''}
+    ${l.project ? `<span>Project</span><span>${esc(l.project)}</span>` : ''}${l.source ? `<span>Source</span><span>${esc(l.source)}</span>` : ''}${l.budget ? `<span>Budget</span><span>${esc(l.budget)}</span>` : ''}
+    ${l.next_followup ? `<span>Follow-up</span><span>${fmt(l.next_followup)}</span>` : ''}
+    ${l.visit_done_at ? `<span>🏠 Site visit done</span><span><b>${fmt(l.visit_done_at)}</b></span>` : ''}
+    <span>Calls</span><span>${l.call_count || 0}${l.last_called_at ? ' · last ' + fmt(l.last_called_at) : ''}</span>
+    ${isAdmin() ? `<span>Agent</span><span>${esc(l.agent ? l.agent.full_name : 'Unassigned')}</span><span>Added</span><span>${fmt(l.created_at)}${l.batch ? ' · ' + esc(l.batch) : ''}</span>` : ''}
+    ${extra.map(([k, v]) => `<span>${esc(k)}</span><span>${esc(typeof v === 'object' ? JSON.stringify(v) : v)}</span>`).join('')}</div>
     ${isAdmin() ? `<label>Reassign to</label><select id="reas"><option value="">Unassigned</option>${S.agents.filter(isAgent).map((a) => `<option value="${a.id}" ${a.id === l.assigned_to ? 'selected' : ''}>${esc(a.full_name || a.email)}</option>`).join('')}</select>` : ''}
-    <h2>History</h2>
-    ${(hist || []).length ? hist.map((c) => `<div class="hist"><b>${STATUS[c.outcome]}</b> ${c.temperature ? `<span class="pill ${c.temperature}">${c.temperature}</span>` : ''}<br>${c.note ? esc(c.note) + '<br>' : ''}<small>${fmt(c.called_at)} · ${esc(c.by ? c.by.full_name : (c.agent_name || 'Former agent'))}${c.duration_sec != null ? (c.duration_sec > 0 ? ' · 📞 ' + fmtDur(c.duration_sec) : ' · not connected') : ''}${c.followup_at ? ' · follow-up ' + fmt(c.followup_at) : ''}</small>${c.visit_done_at ? `<div style="margin-top:3px"><b>🏠 Site visit done: ${fmt(c.visit_done_at)}</b></div>` : ''}${c.ai_summary && c.ai_summary.note ? `<div class="note" style="margin-top:4px">🤖 ${esc(c.ai_summary.note)}</div>` : ''}${c.transcript ? `<details style="margin-top:4px"><summary class="note">📝 Full call in English${c.ai_summary && c.ai_summary.language ? ' (spoken in ' + esc(c.ai_summary.language) + ')' : ''}</summary><div class="note" style="white-space:pre-wrap">${esc((c.ai_summary && c.ai_summary.transcript_en) || c.transcript)}</div></details>` : ''}${c.recording_path ? `<div style="margin-top:6px"><button class="btn ghost sm" data-play="${esc(c.recording_path)}">▶ Play recording</button></div>` : ((c.agent_id === S.profile.id || isAdmin()) && Date.now() - new Date(c.called_at).getTime() < 3 * 864e5 && c.duration_sec !== 0 ? `<div style="margin-top:6px"><button class="btn ghost sm" data-attach="${c.id}" data-lead="${l.id}">🎙 Add recording</button></div>` : '')}</div>`).join('') : '<div class="note">No calls yet</div>'}
-    ${isAdmin() ? '<button class="btn red block sm" style="margin-top:12px" id="dl">🗑 Delete this lead</button>' : ''}
-    <button class="btn ghost block" style="margin-top:12px" id="cl">Close</button>`);
+  </div>
+  <div class="pcard"><h3>History · ${H.length} entr${H.length === 1 ? 'y' : 'ies'}</h3>${H.length ? `<div class="tl">${H.map((c) => histItem(c, l)).join('')}</div>` : '<div class="note">No calls yet</div>'}</div>
+  <div style="padding:14px 14px 0"><button class="btn ghost block" id="vdone">🏠 Mark site visit done</button></div>`);
   $('#cl').onclick = closeSheet;
   if (isAdmin()) $('#dl').onclick = async () => {
     if (!window.confirm(`Delete ${l.name || l.phone} permanently? Their call history will be deleted too.`)) return;
@@ -630,6 +814,7 @@ async function openLead(l) {
   $('#vdone').onclick = () => openDisposition(l, 'visit_done');
   $('#shp').onclick = () => shareProject(l);
   $('#wa').onclick = () => openWhatsApp(l);
+  if ($('#vrem')) $('#vrem').onclick = () => sendWhatsApp(l, visitReminder(l));
   if (isAdmin()) $('#reas').onchange = async (e) => {
     const v = e.target.value || null;
     const { error } = await sb.from('leads').update({ assigned_to: v, assigned_at: v ? new Date().toISOString() : null }).eq('id', l.id);
@@ -913,94 +1098,130 @@ function openDisposition(lead, preset) {
 
 // ---------- Dashboard / stats ----------
 // every number opens the exact list of leads behind it
-const goLeads = (p) => { S.preset = p; S.tab = 'leads'; renderShell(); };
+const goLeads = (p) => { S.preset = p; S.tab = 'leads'; window.scrollTo(0, 0); renderShell(); };
 const goAttr = (p) => `data-go="${esc(JSON.stringify(p))}"`;
 function bindGo(el) {
   // the list opens with the tile's name on top (e.g. "Call backs left"), or "Agent · Column" for the admin table
   const titleOf = (x) => {
+    if (x.dataset.title) return x.dataset.title;
     if (x.tagName === 'TD') { const tr = x.parentElement, th = x.closest('table').rows[0].cells[x.cellIndex]; return tr.cells[0].innerText.trim() + ' · ' + (x.cellIndex ? th.innerText.trim() : 'All leads'); }
-    const sm = x.querySelector('small'); return sm ? sm.innerText.trim() : '';
+    const sm = x.querySelector('small, .l'); return sm ? sm.innerText.trim() : '';
   };
   el.querySelectorAll('[data-go]').forEach((x) => (x.onclick = () => goLeads({ ...JSON.parse(x.dataset.go), title: titleOf(x) })));
-  el.querySelectorAll('[data-calls]').forEach((x) => (x.onclick = () => openTodayCalls(x.dataset.calls, x.dataset.who || '')));
+  el.querySelectorAll('[data-calls]').forEach((x) => (x.onclick = () => openCalls(x.dataset.calls, x.dataset.who || '', x.dataset.since ? new Date(x.dataset.since) : null)));
 }
-const tile = (n, label, go, sub = '', cls = '') => `<button class="stat tap ${cls}" ${go}><b>${n}</b><small>${label}</small>${sub ? `<em>${sub}</em>` : ''}</button>`;
+const tile = (n, label, go, sub = '', cls = '') => `<button class="stat tap ${cls}" ${go}><small>${label}</small><b>${n}</b>${sub ? `<em>${sub}</em>` : ''}</button>`;
 const isConnected = (c) => (c.duration_sec != null ? c.duration_sec > 0 : !['no_answer', 'wrong_number', 'visit_done'].includes(c.outcome));
+const isRealCall = (c) => !(c.outcome === 'visit_done' && c.duration_sec == null);
+const fmtTalk = (s) => { const m = Math.round(s / 60); return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`; };
 
-// today's calls of one agent (same rule as the "dialed" count: a site-visit entry without a call is not a call)
-async function openTodayCalls(agentId, who) {
+// calls of one agent from a date (default: today); a site-visit entry without a call is not a call
+async function openCalls(agentId, who, since) {
+  const from = since || startOfToday();
+  const today = from.getTime() === startOfToday().getTime();
   openSheet('<div class="empty">Loading…</div>');
   const { data, error } = await sb.from('calls').select('id, called_at, outcome, duration_sec, note, lead:leads(*, agent:profiles!assigned_to(full_name,agent_code))')
-    .eq('agent_id', agentId).gte('called_at', startOfToday().toISOString()).order('called_at', { ascending: false }).limit(1000);
+    .eq('agent_id', agentId).gte('called_at', from.toISOString()).order('called_at', { ascending: false }).limit(1000);
   if (error) { closeSheet(); return toast(error.message); }
-  const rows = (data || []).filter((c) => !(c.outcome === 'visit_done' && c.duration_sec == null));
-  const conn = rows.filter(isConnected).length;
-  const tm = (d) => new Date(d).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true });
-  openSheet(`<h3>${who ? esc(who) + ' · ' : ''}Calls today (${rows.length})</h3><div class="note">${conn} connected · tap a call to open the lead</div>
-    ${rows.length ? rows.map((c, i) => `<div class="hist callrow" data-i="${i}"><b>${esc(c.lead ? c.lead.name || c.lead.phone : 'Lead not in this list any more')}</b> <span class="pill ${esc(c.outcome)}">${esc(STATUS[c.outcome] || c.outcome)}</span><br><small>${tm(c.called_at)}${c.lead ? ' · ' + esc(c.lead.phone) : ''}${c.duration_sec != null ? (c.duration_sec > 0 ? ' · 📞 ' + fmtDur(c.duration_sec) : ' · not connected') : ''}</small></div>`).join('') : '<div class="empty">No calls yet today</div>'}
-    <button class="btn ghost block" style="margin-top:12px" id="cl">Close</button>`);
+  const rows = (data || []).filter(isRealCall);
+  const conn = rows.filter(isConnected).length, talk = rows.reduce((s, c) => s + (c.duration_sec > 0 ? c.duration_sec : 0), 0);
+  const tm = (d) => (today ? '' : new Date(d).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' }) + ', ') + new Date(d).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true });
+  openSheet(`<h3>${who ? esc(who) + ' · ' : ''}${today ? 'Calls today' : 'Calls since ' + from.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} (${rows.length})</h3><div class="note">${conn} connected${talk ? ' · ' + fmtTalk(talk) + ' talk time' : ''} · tap a call to open the lead</div>
+    ${rows.length ? rows.map((c, i) => `<div class="card callrow" data-i="${i}" style="padding:10px 12px;margin-bottom:8px"><div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(c.lead ? c.lead.name || c.lead.phone : 'Lead not in this list any more')}</b><span class="pill ${esc(c.outcome)}">${esc(STATUS[c.outcome] || c.outcome)}</span></div><div class="note" style="margin:3px 0 0">${tm(c.called_at)}${c.lead ? ' · ' + esc(c.lead.phone) : ''}${c.duration_sec != null ? (c.duration_sec > 0 ? ' · 📞 ' + fmtDur(c.duration_sec) : ' · not connected') : ''}</div></div>`).join('') : '<div class="empty">No calls yet</div>'}
+    <button class="btn ghost block" style="margin-top:8px" id="cl">Close</button>`);
   $('#cl').onclick = closeSheet;
   document.querySelectorAll('#sheet-root .callrow').forEach((x) => (x.onclick = () => { const c = rows[Number(x.dataset.i)]; if (c && c.lead) openLead(c.lead); }));
+}
+// counts per agent from lead_stats rows
+function aggLeads(rows, id) {
+  const r = id === undefined ? rows : rows.filter((x) => x.assigned_to === id);
+  const ACT = new Set(ACTIVE_STATUSES);
+  const by = (f) => r.filter(f).reduce((s, x) => s + Number(x.n), 0);
+  const st = (k) => by((x) => x.status === k);
+  return {
+    total: by(() => true), new: st('new'), interested: st('interested'), call_back: st('call_back'), no_answer: st('no_answer'),
+    site_visit: st('site_visit'), visit_done: st('visit_done'), negotiation: st('negotiation'), booked: st('booked'), not_interested: st('not_interested'), wrong_number: st('wrong_number'),
+    // hot / warm / cold = leads still in play (same rule as the Active list), so the number and the list always match
+    hot: by((x) => x.temperature === 'hot' && ACT.has(x.status)), warm: by((x) => x.temperature === 'warm' && ACT.has(x.status)), cold: by((x) => x.temperature === 'cold' && ACT.has(x.status)),
+  };
+}
+function pipelineCard(a, base, title, hint) {
+  const steps = [['new', 'New'], ['interested', 'Interested'], ['call_back', 'Call back'], ['no_answer', 'No answer'], ['site_visit', 'Visit booked'], ['visit_done', 'Visit done'], ['negotiation', 'Negotiation'], ['booked', 'Booked'], ['not_interested', 'Not interested']];
+  const max = Math.max(1, ...steps.map(([k]) => a[k]));
+  return `<div class="fun"><h3>${title} <span>${hint}</span></h3>${steps.map(([k, l]) => `<button class="fr" ${goAttr({ ...base, status: k, sort: ['new', 'visit_done', 'booked', 'not_interested'].includes(k) ? 'new' : 'fu' })} data-title="${esc(l)}"><span class="l">${l}</span><span class="b"><i style="width:${Math.round((a[k] / max) * 100)}%"></i></span><span class="n">${a[k]}</span></button>`).join('')}</div>`;
+}
+function tempRow(a, base) {
+  return `<div class="temps"><button class="temp h" ${goAttr({ ...base, status: 'active', temp: 'hot', sort: 'fu' })} data-title="Hot leads"><b>${a.hot}</b><small>🔥 Hot</small></button><button class="temp w" ${goAttr({ ...base, status: 'active', temp: 'warm', sort: 'fu' })} data-title="Warm leads"><b>${a.warm}</b><small>Warm</small></button><button class="temp c" ${goAttr({ ...base, status: 'active', temp: 'cold', sort: 'fu' })} data-title="Cold leads"><b>${a.cold}</b><small>Cold</small></button></div>`;
 }
 
 async function viewDash(el) {
   el.innerHTML = '<div class="empty">Loading…</div>';
+  if (isAdmin()) return viewAdminDash(el);
   const me = S.profile.id, eot = endOfToday().toISOString();
+  const rng = S.statRange || 'today';
+  const since = rng === 'today' ? startOfToday() : new Date(startOfToday().getTime() - (rng === 'week' ? 6 : 29) * 864e5);
+  const wk = new Date(startOfToday().getTime() - 6 * 864e5);
+  const callsFrom = since < wk ? since : wk;
   // call-backs / no-answer retries that are due by tonight (what is still left to do)
-  const due = (st) => (isAdmin() ? null : sb.from('leads').select('id', { count: 'exact', head: true }).eq('assigned_to', me).eq('status', st).lte('next_followup', eot));
-  const [ls, dsr, cbd, nad] = await Promise.all([sb.rpc('lead_stats'), sb.rpc('day_stats', { p_since: startOfToday().toISOString() }), due('call_back'), due('no_answer')]);
-  const dsx = dsr.data || [];
+  const due = (st) => sb.from('leads').select('id', { count: 'exact', head: true }).eq('assigned_to', me).eq('status', st).lte('next_followup', eot);
+  const [ls, cr, cbd, nad] = await Promise.all([sb.rpc('lead_stats'), sb.from('calls').select('called_at,outcome,duration_sec').eq('agent_id', me).gte('called_at', callsFrom.toISOString()).limit(10000), due('call_back'), due('no_answer')]);
   if (ls.error) return (el.innerHTML = `<div class="empty">${esc(ls.error.message)}</div>`);
-  const rows = ls.data || [];
-  const ACT = new Set(ACTIVE_STATUSES);
-  const agg = (id) => {
-    const r = rows.filter((x) => x.assigned_to === id);
-    const by = (f) => r.filter(f).reduce((s, x) => s + Number(x.n), 0);
-    const st = (k) => by((x) => x.status === k);
-    const d = dsx.find((x) => x.agent_id === id) || {};
-    return {
-      total: by(() => true), new: st('new'), interested: st('interested'), call_back: st('call_back'), no_answer: st('no_answer'),
-      site_visit: st('site_visit'), visit_done: st('visit_done'), negotiation: st('negotiation'), booked: st('booked'), not_interested: st('not_interested'),
-      // hot / warm = leads still in play (same rule as the Active list), so the tile and the list always match
-      hot: by((x) => x.temperature === 'hot' && ACT.has(x.status)), warm: by((x) => x.temperature === 'warm' && ACT.has(x.status)),
-      dialed: Number(d.dialed || 0), connected: Number(d.connected || 0),
-    };
-  };
-  if (!isAdmin()) {
-    const a = agg(me);
-    const cbNow = (cbd && cbd.count) || 0, naNow = (nad && nad.count) || 0;
-    const later = (n) => (n > 0 ? `+${n} later` : '');
-    el.innerHTML = `<div class="note" style="text-align:center;margin:0 0 8px">Tap any number to see those leads</div><div class="grid">
-      ${tile(a.total, 'My leads', goAttr({ status: 'all' }), '', 'full')}
-      ${tile(a.dialed, 'Calls today', `data-calls="${esc(me)}"`, a.dialed ? a.connected + ' connected' : '')}
-      ${tile(a.new, 'Not called yet', goAttr({ status: 'new', sort: 'old' }))}
-      ${tile(naNow, 'No answer · call again', goAttr(naNow ? { status: 'no_answer', fu: 'due', sort: 'fu' } : { status: 'no_answer', sort: 'fu' }), later(a.no_answer - naNow), naNow ? 'todo' : '')}
-      ${tile(cbNow, 'Call backs left', goAttr(cbNow ? { status: 'call_back', fu: 'due', sort: 'fu' } : { status: 'call_back', sort: 'fu' }), later(a.call_back - cbNow), cbNow ? 'todo' : '')}
-      ${tile(a.hot, '🔥 Hot', goAttr({ status: 'active', temp: 'hot', sort: 'fu' }))}
-      ${tile(a.warm, 'Warm', goAttr({ status: 'active', temp: 'warm', sort: 'fu' }))}
-      ${tile(a.interested, 'Interested', goAttr({ status: 'interested', sort: 'fu' }))}
-      ${tile(a.site_visit, 'Site visits booked', goAttr({ status: 'site_visit', sort: 'fu' }))}
-      ${tile(a.visit_done, '🏠 Site visits done', goAttr({ status: 'visit_done' }))}
-      ${tile(a.negotiation, 'Negotiation', goAttr({ status: 'negotiation', sort: 'fu' }))}
-      ${tile(a.booked, '✅ Booked clients', goAttr({ status: 'booked' }), '', 'gold')}
-      ${tile(a.not_interested, 'Not interested', goAttr({ status: 'not_interested' }))}</div>`;
-    bindGo(el);
-    addCatcherCard(el);
-    return;
-  }
-  const pend = (await sb.from('lead_submissions').select('id', { count: 'exact', head: true }).eq('status', 'pending')).count || 0;
-  const unassigned = agg(null).total, total = rows.reduce((s, x) => s + Number(x.n), 0);
-  const booked = rows.filter((x) => x.status === 'booked').reduce((t, x) => t + Number(x.n), 0);
+  const a = aggLeads(ls.data || [], me);
+  const calls = (cr.data || []).filter(isRealCall);
+  const inR = calls.filter((c) => new Date(c.called_at) >= since);
+  const conn = inR.filter(isConnected).length, talk = inR.reduce((s, c) => s + (c.duration_sec > 0 ? c.duration_sec : 0), 0);
+  const cbNow = cbd.count || 0, naNow = nad.count || 0;
+  const later = (n) => (n > 0 ? `+${n} later` : 'none later');
+  const days = [...Array(7)].map((_, i) => { const d = new Date(wk.getTime() + i * 864e5); return { d, n: calls.filter((c) => { const t = new Date(c.called_at).getTime(); return t >= d.getTime() && t < d.getTime() + 864e5 && isConnected(c); }).length }; });
+  const mx = Math.max(1, ...days.map((x) => x.n));
+  const rl = { today: 'Today', week: 'Last 7 days', month: 'Last 30 days' }[rng];
+  el.innerHTML = `
+  <div class="seg">${[['today', 'Today'], ['week', 'This week'], ['month', 'This month']].map(([k, l]) => `<button data-r="${k}" class="${rng === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+  <div class="grid">
+    ${tile(inR.length, `Calls · ${rl}`, `data-calls="${esc(me)}" data-since="${since.toISOString()}"`, `${conn} connected${talk ? ' · ' + fmtTalk(talk) : ''}`)}
+    ${tile(a.total, 'My leads', goAttr({ status: 'all' }), `${a.new} not called yet`)}
+    ${tile(cbNow, 'Call backs left', goAttr(cbNow ? { status: 'call_back', fu: 'due', sort: 'fu' } : { status: 'call_back', sort: 'fu' }), later(a.call_back - cbNow), cbNow ? 'todo' : '')}
+    ${tile(naNow, 'No answer · call again', goAttr(naNow ? { status: 'no_answer', fu: 'due', sort: 'fu' } : { status: 'no_answer', sort: 'fu' }), later(a.no_answer - naNow), naNow ? 'todo' : '')}
+  </div>
+  ${pipelineCard(a, {}, 'My pipeline', 'tap a step to see the leads')}
+  ${tempRow(a, {})}
+  <div class="fun"><h3>Connected calls · last 7 days <span>best: ${Math.max(...days.map((x) => x.n))}</span></h3>
+    <div class="bars">${days.map((x, i) => `<div class="${i === 6 ? 't' : ''}"><span>${x.n}</span><i style="height:${Math.round((x.n / mx) * 62) + 3}px"></i>${i === 6 ? 'Today' : x.d.toLocaleDateString('en-IN', { weekday: 'short' })}</div>`).join('')}</div></div>
+  <div class="grid">${tile(a.booked, '✅ Booked clients', goAttr({ status: 'booked' }), '', 'gold full')}</div>`;
+  el.querySelectorAll('.seg [data-r]').forEach((b) => (b.onclick = () => { S.statRange = b.dataset.r; viewDash(el); }));
+  bindGo(el);
+}
+
+async function viewAdminDash(el) {
+  const [ls, dsr, pendR] = await Promise.all([sb.rpc('lead_stats'), sb.rpc('day_stats', { p_since: startOfToday().toISOString() }), sb.from('lead_submissions').select('id', { count: 'exact', head: true }).eq('status', 'pending')]);
+  if (ls.error) return (el.innerHTML = `<div class="empty">${esc(ls.error.message)}</div>`);
+  const rows = ls.data || [], dsx = dsr.data || [], pend = pendR.count || 0;
+  S.pendCount = pend;
+  const mb = $('nav.bottom button[data-t="more"]');
+  if (mb) { const o = mb.querySelector('.badge'); if (o) o.remove(); if (pend) mb.insertAdjacentHTML('beforeend', `<i class="badge">${pend}</i>`); }
+  const all = aggLeads(rows), unassigned = aggLeads(rows, null).total;
   const ag = S.agents.filter(isAgent);
   const cell = (n, p) => `<td class="go" ${goAttr(p)}>${n}</td>`;
-  el.innerHTML = `${pend ? `<div class="card" id="pap" style="cursor:pointer;border:1px solid #e0bb73;text-align:center"><b>📝 ${pend} lead${pend > 1 ? 's' : ''} waiting for your approval</b><div class="note">Tap to review</div></div>` : ''}<div class="grid">${tile(total, 'Total leads', goAttr({ status: 'all' }))}${tile(unassigned, 'Unassigned', goAttr({ status: 'all', agent: 'none' }))}
-  ${tile(booked, '✅ Booked clients', goAttr({ status: 'booked' }), '', 'gold full')}</div>
-  <div class="note">Tap any number to see those leads. Connected = calls today that got through.</div>
+  const dialedAll = dsx.reduce((s, d) => s + Number(d.dialed || 0), 0), connAll = dsx.reduce((s, d) => s + Number(d.connected || 0), 0);
+  el.innerHTML = `${pend ? `<button class="trow card" id="pap" style="border:1px solid #e9cf98;margin-bottom:10px"><span class="ic amber">${ic('clip')}</span><span class="tx"><b>${pend} lead${pend > 1 ? 's' : ''} waiting for your approval</b><small>Referral leads from employees · tap to review</small></span><span class="chev">${ic('chev')}</span></button>` : ''}
+  <div class="grid">
+    ${tile(all.total, 'Total leads', goAttr({ status: 'all' }), `${all.new} not called yet`)}
+    ${tile(unassigned, 'Unassigned', goAttr({ status: 'all', agent: 'none' }), unassigned ? 'give them out from More' : 'all leads are given out', unassigned ? 'todo' : '')}
+    ${tile(connAll, 'Connected calls today', 'data-title="Calls today"', `${dialedAll} dialed by the team`)}
+    ${tile(all.site_visit, 'Site visits booked', goAttr({ status: 'site_visit', sort: 'fu' }), `${all.visit_done} done so far`)}
+    ${tile(all.booked, '✅ Booked clients', goAttr({ status: 'booked' }), '', 'gold full')}
+  </div>
+  <div class="sec"><h2>Team today</h2><span class="note" style="margin:0">tap any number</span></div>
   <div class="tablewrap"><table><tr><th>Agent</th><th>Leads</th><th>New</th><th>Connected (target ${TARGET_CONN})</th><th>Interested</th><th>Call back</th><th>No answer</th><th>Visit booked</th><th>Visit done</th><th>Negotiation</th><th>Booked</th><th>Not int.</th><th>Hot</th><th>Warm</th></tr>
-  ${ag.map((a) => { const x = agg(a.id), A = { agent: a.id }; return `<tr><td class="go" ${goAttr({ ...A, status: 'all' })}>${esc(a.full_name || a.email)}</td>${cell(x.total, { ...A, status: 'all' })}${cell(x.new, { ...A, status: 'new', sort: 'old' })}<td class="go" data-calls="${esc(a.id)}" data-who="${esc(a.full_name || a.email)}"><b>${x.connected}</b> <small>of ${x.dialed} dialed</small></td>${cell(x.interested, { ...A, status: 'interested', sort: 'fu' })}${cell(x.call_back, { ...A, status: 'call_back', sort: 'fu' })}${cell(x.no_answer, { ...A, status: 'no_answer', sort: 'fu' })}${cell(x.site_visit, { ...A, status: 'site_visit', sort: 'fu' })}${cell(x.visit_done, { ...A, status: 'visit_done' })}${cell(x.negotiation, { ...A, status: 'negotiation', sort: 'fu' })}${cell(x.booked, { ...A, status: 'booked' })}${cell(x.not_interested, { ...A, status: 'not_interested' })}${cell(x.hot, { ...A, status: 'active', temp: 'hot', sort: 'fu' })}${cell(x.warm, { ...A, status: 'active', temp: 'warm', sort: 'fu' })}</tr>`; }).join('')}</table></div>`;
+  ${ag.map((u) => { const x = aggLeads(rows, u.id), A = { agent: u.id }, d = dsx.find((r) => r.agent_id === u.id) || {}; return `<tr><td class="go" ${goAttr({ ...A, status: 'all' })}>${esc(u.full_name || u.email)}</td>${cell(x.total, { ...A, status: 'all' })}${cell(x.new, { ...A, status: 'new', sort: 'old' })}<td class="go" data-calls="${esc(u.id)}" data-who="${esc(u.full_name || u.email)}"><b>${Number(d.connected || 0)}</b> <small>of ${Number(d.dialed || 0)} dialed</small></td>${cell(x.interested, { ...A, status: 'interested', sort: 'fu' })}${cell(x.call_back, { ...A, status: 'call_back', sort: 'fu' })}${cell(x.no_answer, { ...A, status: 'no_answer', sort: 'fu' })}${cell(x.site_visit, { ...A, status: 'site_visit', sort: 'fu' })}${cell(x.visit_done, { ...A, status: 'visit_done' })}${cell(x.negotiation, { ...A, status: 'negotiation', sort: 'fu' })}${cell(x.booked, { ...A, status: 'booked' })}${cell(x.not_interested, { ...A, status: 'not_interested' })}${cell(x.hot, { ...A, status: 'active', temp: 'hot', sort: 'fu' })}${cell(x.warm, { ...A, status: 'active', temp: 'warm', sort: 'fu' })}</tr>`; }).join('')}</table></div>
+  <div style="height:12px"></div>
+  ${pipelineCard(all, {}, 'Team pipeline', 'all leads')}
+  ${tempRow(all, {})}`;
+  // "Connected calls today" opens a chooser of agents
+  const ct = [...el.querySelectorAll('.stat')].find((x) => x.dataset.title === 'Calls today');
+  if (ct) ct.onclick = () => { openSheet(`<h3>Calls today</h3><div class="menu" style="margin-top:10px">${ag.map((u) => { const d = dsx.find((r) => r.agent_id === u.id) || {}; return `<button class="trow" data-ag="${esc(u.id)}" data-who="${esc(u.full_name || u.email)}"><span class="tx"><b>${esc(u.full_name || u.email)}</b><small>${Number(d.connected || 0)} connected of ${Number(d.dialed || 0)} dialed</small></span><span class="chev">${ic('chev')}</span></button>`; }).join('')}</div>`); document.querySelectorAll('#sheet-root [data-ag]').forEach((b) => (b.onclick = () => openCalls(b.dataset.ag, b.dataset.who))); };
   bindGo(el);
   if ($('#pap')) $('#pap').onclick = () => { S.tab = 'appr'; renderShell(); };
-  addCatcherCard(el);
   sb.rpc('recordings_usage').then(({ data }) => {
     const u = data && data[0];
     if (u) el.insertAdjacentHTML('beforeend', `<div class="note" style="margin-top:10px">🎙 Call recordings: ${u.files} saved · ${(Number(u.bytes) / 1048576).toFixed(0)} MB of the free 1 GB. Recordings older than 30 days are deleted automatically (leads with a site visit, negotiation or booking are kept).</div>`);
@@ -1490,3 +1711,103 @@ function manageUser(u, el) {
 }
 
 boot();
+
+// ---------- Site visits ----------
+async function viewVisits(el) {
+  el.innerHTML = '<div class="empty">Loading…</div>';
+  const mine = (q) => (isAdmin() ? q : q.eq('assigned_to', S.profile.id));
+  const [upR, doneR] = await Promise.all([
+    mine(sb.from('leads').select(LEAD_SELECT).eq('status', 'site_visit')).order('next_followup', { ascending: true, nullsFirst: false }).limit(300),
+    mine(sb.from('leads').select(LEAD_SELECT).not('visit_done_at', 'is', null)).order('visit_done_at', { ascending: false }).limit(200),
+  ]);
+  if (upR.error) return (el.innerHTML = `<div class="empty">${esc(upR.error.message)}</div>`);
+  const sod = startOfToday().getTime();
+  const booked = upR.data || [], done = doneR.data || [];
+  const late = booked.filter((l) => !l.next_followup || new Date(l.next_followup).getTime() < sod);
+  const up = booked.filter((l) => l.next_followup && new Date(l.next_followup).getTime() >= sod);
+  const seg = S.visSeg && ['up', 'late', 'done'].includes(S.visSeg) ? S.visSeg : (late.length && !up.length ? 'late' : 'up');
+  const dkey = (d) => new Date(d).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const dayName = (d) => { const w = whenTxt(d).split(' · ')[0]; return w; };
+  const hm = (d) => new Date(d).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true }).toUpperCase();
+  // next 7 days strip with the number of visits each day
+  const strip = [...Array(7)].map((_, i) => { const d = new Date(sod + i * 864e5); const k = dkey(d); return { k, d, n: up.filter((l) => dkey(l.next_followup) === k).length }; });
+  const pick = S.visDay && strip.some((x) => x.k === S.visDay) ? S.visDay : '';
+  const card = (l, kind) => {
+    const at = kind === 'done' ? l.visit_done_at : l.next_followup;
+    const tb = at ? `<div class="vtime ${kind === 'late' ? 'late' : kind === 'done' ? 'done' : ''}">${hm(at).replace(' ', '<small>') + '</small>'}</div>` : '<div class="vtime late">?<small>no time</small></div>';
+    return `<div class="card" data-lid="${l.id}" style="cursor:pointer"><div class="vcard">${tb}<div style="flex:1;min-width:0"><div style="font-weight:700;font-size:15px">${esc(l.name || 'No name')} ${srcTag(l)}</div>
+      <div class="note" style="margin:2px 0 0">${esc([l.project, l.place].filter(Boolean).join(' · ') || l.phone)}${isAdmin() ? ' · 👤 ' + esc(l.agent ? l.agent.full_name : 'Unassigned') : ''}</div>
+      ${kind === 'done' ? `<div class="sub" style="margin-top:6px"><span class="pill ${esc(l.status)}">${STATUS[l.status]}</span> <span class="note">visited ${dayName(at)}</span></div>` : ''}
+      ${kind === 'late' ? `<div class="note over" style="margin:4px 0 0">Visit was ${at ? whenTxt(at) : 'booked'}. Did it happen?</div>` : ''}</div></div>
+      ${kind === 'up' ? `<div class="btns" style="margin-top:10px"><button class="btn sm" data-a="call" data-id="${l.id}">${ic('phone', 'width:16px;height:16px')} Call</button><button class="btn wa sm" data-a="rem" data-id="${l.id}">${ic('chat', 'width:16px;height:16px')} Remind</button><button class="btn o sm" data-a="done" data-id="${l.id}">✓ Done</button></div>` : ''}
+      ${kind === 'late' ? `<div class="btns" style="margin-top:10px"><button class="btn sm" data-a="done" data-id="${l.id}">✓ Yes, visit done</button><button class="btn o sm" data-a="upd" data-id="${l.id}">Reschedule / update</button></div>` : ''}</div>`;
+  };
+  let body = '';
+  if (seg === 'up') {
+    const list = pick ? up.filter((l) => dkey(l.next_followup) === pick) : up;
+    const groups = {}; list.forEach((l) => { (groups[dkey(l.next_followup)] = groups[dkey(l.next_followup)] || []).push(l); });
+    body = `<div class="tabs" style="margin:0 -14px 4px">${strip.map((x, i) => `<button class="tab ${pick === x.k ? 'on' : ''}" data-day="${x.k}">${i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : x.d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric' })}<i>${x.n || ''}</i></button>`).join('')}</div>
+      ${Object.keys(groups).length ? Object.entries(groups).map(([k, ls]) => `<div class="dayh">${dayName(ls[0].next_followup)} · ${ls.length} visit${ls.length > 1 ? 's' : ''}</div>${ls.map((l) => card(l, 'up')).join('')}`).join('') : `<div class="empty">No site visits booked${pick ? ' on this day' : ''}.<div class="note">When a customer agrees to visit, choose “Site visit booked” after the call and set the date and time.</div></div>`}`;
+  } else if (seg === 'late') {
+    body = late.length ? `<div class="note" style="margin:0 2px 10px">These visits were booked for an earlier day. Mark them done, or set a new date.</div>${late.map((l) => card(l, 'late')).join('')}` : '<div class="empty">Nothing to update 🎉</div>';
+  } else {
+    const groups = {}; done.forEach((l) => { (groups[dkey(l.visit_done_at)] = groups[dkey(l.visit_done_at)] || []).push(l); });
+    body = done.length ? Object.values(groups).map((ls) => `<div class="dayh">${dayName(ls[0].visit_done_at)} · ${ls.length} visit${ls.length > 1 ? 's' : ''}</div>${ls.map((l) => card(l, 'done')).join('')}`).join('') : '<div class="empty">No site visits done yet.</div>';
+  }
+  el.innerHTML = `<div class="seg">${[['up', `Upcoming (${up.length})`], ['late', `To update (${late.length})`], ['done', `Done (${done.length})`]].map(([k, l]) => `<button data-s="${k}" class="${seg === k ? 'on' : ''}">${l}</button>`).join('')}</div>${body}`;
+  const all = booked.concat(done), find = (id) => all.find((x) => String(x.id) === String(id));
+  el.querySelectorAll('.seg [data-s]').forEach((b) => (b.onclick = () => { S.visSeg = b.dataset.s; viewVisits(el); }));
+  el.querySelectorAll('[data-day]').forEach((b) => (b.onclick = () => { S.visDay = S.visDay === b.dataset.day ? '' : b.dataset.day; viewVisits(el); }));
+  el.querySelectorAll('[data-lid]').forEach((c) => (c.onclick = () => openLead(find(c.dataset.lid))));
+  el.querySelectorAll('[data-a]').forEach((b) => (b.onclick = (e) => {
+    e.stopPropagation();
+    const l = find(b.dataset.id); if (!l) return;
+    const a = b.dataset.a;
+    if (a === 'call') showCallCard(l, false);
+    else if (a === 'rem') sendWhatsApp(l, visitReminder(l));
+    else if (a === 'done') openDisposition(l, 'visit_done');
+    else openDisposition(l);
+  }));
+}
+
+// ---------- More ----------
+function viewMore(el) {
+  const p = S.profile;
+  const item = (id, icn, cls, title, sub, badge) => `<button class="trow" id="${id}"><span class="ic ${cls}">${ic(icn)}</span><span class="tx"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span>${badge ? `<span class="n red" style="font-size:15px">${badge}</span>` : ''}<span class="chev">${ic('chev')}</span></button>`;
+  el.innerHTML = `<div class="card mprof"><div class="av">${esc(initials(isAdmin() ? 'Admin' : p.full_name || p.email))}</div><div style="min-width:0"><b style="font-size:16px">${esc(isAdmin() ? 'Admin' : (p.full_name || p.email))}</b><div class="note" style="margin:2px 0 0">${esc(p.email || '')}${p.agent_code ? ' · ' + esc(p.agent_code) : ''}</div></div></div>
+  ${isAdmin() ? `<div class="menu">
+    ${item('m-appr', 'clip', 'amber', 'Approvals', 'Referral leads sent by employees', S.pendCount || '')}
+    ${item('m-import', 'upload', 'blue', 'Import leads', 'Upload an Excel file of numbers')}
+    ${item('m-dist', 'shuffle', 'violet', 'Distribute leads', 'Give leads to employees turn by turn')}
+    ${item('m-disp', 'archive', 'grey', 'Disposed leads', 'Not interested and wrong numbers, with reasons')}
+    ${item('m-proj', 'building', 'blue', 'Projects', 'Projects, prices, videos and WhatsApp templates')}
+    ${item('m-exp', 'download', 'green', 'Export to Excel', 'All leads with calls and notes')}
+  </div>` : `<div class="menu">
+    ${item('m-add', 'userplus', 'blue', 'Add my own lead', 'A referral or a lead from elsewhere')}
+    ${item('m-refs', 'clip', 'amber', 'My referral leads', 'Waiting for approval or approved')}
+  </div>`}
+  <div class="menu">
+    ${isAdmin() ? item('m-tpl', 'chat', 'green', 'WhatsApp message templates', 'The ready messages employees send') : ''}
+    ${item('m-bell', 'bell', 'blue', 'Follow-up reminders', inApp() ? 'Alarms ring at every follow-up time' : 'Get a notification at every follow-up')}
+    ${item('m-pw', 'key', 'grey', 'Change my password', '')}
+  </div>
+  <div id="catwrap"></div>
+  <div class="menu">${item('m-lo', 'logout', 'red', 'Log out', '')}</div>
+  ${footerHtml()}`;
+  const on = (id, fn) => { const b = $('#' + id); if (b) b.onclick = fn; };
+  const tab = (t) => () => { S.tab = t; window.scrollTo(0, 0); renderShell(); };
+  on('m-appr', tab('appr')); on('m-import', tab('import')); on('m-dist', tab('dist')); on('m-disp', tab('disp')); on('m-proj', tab('proj'));
+  on('m-exp', openExport); on('m-tpl', manageTemplates);
+  on('m-add', () => openAddLead(() => { S.tab = 'leads'; renderShell(); }));
+  on('m-refs', async () => {
+    openSheet('<div class="empty">Loading…</div>');
+    const { data } = await sb.from('lead_submissions').select('*').eq('agent_id', p.id).order('created_at', { ascending: false }).limit(30);
+    openSheet(`<h3>My referral leads</h3><div class="note">Leads you added yourself. Admin approves them, then they come to your list.</div>
+      ${(data || []).map((x) => `<div class="card"><b>${esc(x.name || x.phone)}</b> · ${esc(x.phone)}<div class="note">${x.status === 'pending' ? '⏳ Waiting for admin approval' : x.status === 'approved' ? '✅ Approved. It is in your list' : '❌ Rejected' + (x.reject_reason ? ': ' + esc(x.reject_reason) : '')} · ${fmt(x.created_at)}</div></div>`).join('') || '<div class="empty">No referral leads yet.</div>'}
+      <button class="btn gold block" id="ra">＋ Add my own lead</button><button class="btn ghost block" style="margin-top:8px" id="rc">Close</button>`);
+    $('#rc').onclick = closeSheet;
+    $('#ra').onclick = () => openAddLead(() => { S.tab = 'more'; renderShell(); });
+  });
+  on('m-bell', onBell); on('m-pw', openChangePassword); on('m-lo', logout);
+  addCatcherCard($('#catwrap'));
+}
