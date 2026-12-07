@@ -168,14 +168,15 @@ function whenTxt(d) {
 
 const TABS_AGENT = [['today', 'home', 'Today'], ['leads', 'users', 'Leads'], ['visits', 'cal', 'Visits'], ['stats', 'chart', 'Stats'], ['more', 'grid', 'More']];
 const TABS_ADMIN = [['dash', 'chart', 'Dashboard'], ['leads', 'users', 'Leads'], ['visits', 'cal', 'Visits'], ['team', 'users', 'Team'], ['more', 'grid', 'More']];
-const TITLES = { visits: 'Site visits', stats: 'My stats', dash: 'Dashboard', team: 'Team', more: 'More', import: 'Import leads', dist: 'Distribute leads', disp: 'Disposed leads', appr: 'Approvals', proj: 'Projects' };
+const TITLES = { visits: 'Site visits', stats: 'My stats', dash: 'Dashboard', team: 'Team', more: 'More', import: 'Import leads', dist: 'Distribute leads', disp: 'Disposed leads', appr: 'Approvals', proj: 'Projects', props: 'Properties', deals: 'Deals & brokerage', reports: 'Reports' };
 
 function renderShell() {
   const tabs = isAdmin() ? TABS_ADMIN : TABS_AGENT;
   const navTab = tabs.some(([k]) => k === S.tab) ? S.tab : 'more';
-  const title = S.tab === 'today' ? `${greet()}, ${esc(firstName())}` : S.tab === 'leads' ? (isAdmin() ? 'All leads' : 'My leads') : (TITLES[S.tab] || 'STR CRM');
+  const title = S.tab === 'today' ? `${greet()}, ${esc(firstName())}` : S.tab === 'leads' ? (isAdmin() ? 'All leads' : 'My leads') : S.tab === 'reports' && !isAdmin() ? 'My report' : S.tab === 'deals' && !isAdmin() ? 'My deals' : (TITLES[S.tab] || 'STR CRM');
+  const sub = navTab === 'more' && S.tab !== 'more'; // a page opened from More gets a back arrow
   $('#app').innerHTML = `
-  <header class="top"><div class="hb">${logoSvg(38)}<div style="min-width:0"><b>${title}</b><small id="clock"></small></div></div>
+  <header class="top"><div class="hb">${sub ? `<button class="hbtn" id="hback" title="Back">${ic('back')}</button>` : logoSvg(38)}<div style="min-width:0"><b>${title}</b><small id="clock"></small></div></div>
     <button class="hbtn" id="bell" title="Reminders">${ic('bell')}</button></header>
   <div id="pushbar"></div>
   <main id="view"></main>
@@ -183,9 +184,10 @@ function renderShell() {
   const tick = () => { const c = $('#clock'); if (c) c.textContent = nowIST() + (isAdmin() ? ' · Admin' : (S.profile.agent_code ? ' · ' + S.profile.agent_code : '')); };
   tick(); clearInterval(window._clk); window._clk = setInterval(tick, 15000);
   $('#bell').onclick = onBell;
+  if ($('#hback')) $('#hback').onclick = () => { S.tab = 'more'; window.scrollTo(0, 0); renderShell(); };
   if (['today', 'dash', 'more'].includes(S.tab)) renderPushBar();
   document.querySelectorAll('nav.bottom button').forEach((b) => (b.onclick = () => { S.tab = b.dataset.t; window.scrollTo(0, 0); renderShell(); }));
-  const v = { today: viewToday, leads: viewLeads, visits: viewVisits, stats: viewDash, dash: viewDash, more: viewMore, import: viewImport, dist: viewDist, team: viewTeam, disp: viewDisposed, appr: viewApprovals, proj: viewProjects }[S.tab] || viewMore;
+  const v = { today: viewToday, leads: viewLeads, visits: viewVisits, stats: viewDash, dash: viewDash, more: viewMore, import: viewImport, dist: viewDist, team: viewTeam, disp: viewDisposed, appr: viewApprovals, proj: viewProjects, props: viewProperties, deals: viewDeals, reports: viewReports }[S.tab] || viewMore;
   v($('#view'));
 }
 const refresh = () => renderShell();
@@ -765,8 +767,17 @@ function histItem(c, l) {
 async function openLead(l) {
   if (!l) return;
   openPage('<div class="empty" style="padding-top:90px">Loading…</div>');
-  const { data: hist } = await sb.from('calls').select('*, by:profiles!agent_id(full_name)').eq('lead_id', l.id).order('called_at', { ascending: false });
-  const H = hist || [];
+  const [{ data: hist }, svR, dlR] = await Promise.all([
+    sb.from('calls').select('*, by:profiles!agent_id(full_name)').eq('lead_id', l.id).order('called_at', { ascending: false }),
+    sb.from('site_visits').select('*').eq('lead_id', l.id).order('created_at', { ascending: false }),
+    sb.from('deals').select('*').eq('lead_id', l.id).order('created_at', { ascending: false }),
+  ]);
+  const H = hist || [], SV = svR.data || [], DL = dlR.data || [];
+  // check-in at the site: for a visit booked for today (or one that is overdue)
+  const eod = new Date(startOfToday().getTime() + 864e5);
+  const canCheckIn = l.status === 'site_visit' && l.next_followup && new Date(l.next_followup) < eod;
+  const ciToday = SV.find((v) => v.checkin_at && dkeyIST(v.checkin_at) === dkeyIST(new Date()));
+  const reopen = async () => { const { data } = await sb.from('leads').select(LEAD_SELECT).eq('id', l.id).maybeSingle(); if (data) openLead(data); else closeSheet(); };
   const extra = Object.entries(l.extra || {}).filter(([, v]) => v !== null && v !== '');
   const closed = ['not_interested', 'wrong_number'].includes(l.status), si = stageIdx(l);
   const lastAi = H.find((c) => c.ai_summary && c.ai_summary.note);
@@ -786,9 +797,16 @@ async function openLead(l) {
     <button class="g4" id="logm"><span class="ic amber">${ic('edit')}</span>Update</button>
     <button class="g4" id="shp"><span class="ic blue">${ic('send')}</span>Send project</button>
   </div>
+  <div class="grid4 g3">
+    <button class="g4" id="prop"><span class="ic violet">${ic('home')}</span>Send property</button>
+    <button class="g4" id="vdone"><span class="ic green">${ic('pin')}</span>Visit done</button>
+    <button class="g4" id="deal"><span class="ic amber">${ic('star')}</span>${DL.length ? 'Deal' : 'Add deal'}</button>
+  </div>
   ${t ? `<div class="pcard"><h3>Next step</h3><div class="nstep"><span class="ic ${late ? 'red' : l.status === 'site_visit' ? 'green' : 'blue'}">${ic(l.status === 'site_visit' ? 'pin' : 'clock')}</span><div style="flex:1;min-width:0"><b>${NEXT_LBL[l.status] || 'Follow-up'}</b><small>${late ? '<span class="over">Overdue · </span>' : ''}${whenTxt(l.next_followup)}</small></div></div>
-    ${l.status === 'site_visit' ? `<button class="btn wa block sm" id="vrem" style="margin-top:10px">${ic('chat', 'width:16px;height:16px')} Send visit reminder on WhatsApp</button>` : ''}</div>` : ''}
+    ${l.status === 'site_visit' ? `<button class="btn wa block sm" id="vrem" style="margin-top:10px">${ic('chat', 'width:16px;height:16px')} Send visit reminder on WhatsApp</button>` : ''}
+    ${canCheckIn ? (ciToday ? `<div class="note" style="color:var(--green);font-weight:650;margin-top:8px">📍 Checked in at the site at ${hmIST(ciToday.checkin_at)}</div>` : `<button class="btn o block sm" id="cin" style="margin-top:8px">${ic('pin', 'width:16px;height:16px')} I've reached the site</button>`) : ''}</div>` : ''}
   ${lastAi || l.last_note ? `<div class="pcard"><h3>${ic('zap', 'width:15px;height:15px;color:var(--blue)')} ${lastAi ? 'AI note from the last call' : 'Last note'}</h3><div style="font-size:14px;line-height:1.5">${esc(lastAi ? lastAi.ai_summary.note : l.last_note)}</div>${lastAi ? `<div class="note">${lastAi.ai_summary.language ? 'Spoken in ' + esc(lastAi.ai_summary.language) + ' · ' : ''}${fmt(lastAi.called_at)}</div>` : ''}</div>` : ''}
+  ${leadDealsCard(DL)}${visitFeedbackCard(SV)}
   <div class="pcard"><h3>Details</h3><div class="kv">
     <span>Phone</span><span>${esc(l.phone)}</span>
     ${l.place ? `<span>📍 From</span><span><b>${esc(l.place)}</b></span>` : ''}
@@ -800,8 +818,7 @@ async function openLead(l) {
     ${extra.map(([k, v]) => `<span>${esc(k)}</span><span>${esc(typeof v === 'object' ? JSON.stringify(v) : v)}</span>`).join('')}</div>
     ${isAdmin() ? `<label>Reassign to</label><select id="reas"><option value="">Unassigned</option>${S.agents.filter(isAgent).map((a) => `<option value="${a.id}" ${a.id === l.assigned_to ? 'selected' : ''}>${esc(a.full_name || a.email)}</option>`).join('')}</select>` : ''}
   </div>
-  <div class="pcard"><h3>History · ${H.length} entr${H.length === 1 ? 'y' : 'ies'}</h3>${H.length ? `<div class="tl">${H.map((c) => histItem(c, l)).join('')}</div>` : '<div class="note">No calls yet</div>'}</div>
-  <div style="padding:14px 14px 0"><button class="btn ghost block" id="vdone">🏠 Mark site visit done</button></div>`);
+  <div class="pcard"><h3>History · ${H.length} entr${H.length === 1 ? 'y' : 'ies'}</h3>${H.length ? `<div class="tl">${H.map((c) => histItem(c, l)).join('')}</div>` : '<div class="note">No calls yet</div>'}</div>`);
   $('#cl').onclick = closeSheet;
   if (isAdmin()) $('#dl').onclick = async () => {
     if (!window.confirm(`Delete ${l.name || l.phone} permanently? Their call history will be deleted too.`)) return;
@@ -811,7 +828,11 @@ async function openLead(l) {
   };
   $('#dial').onclick = () => { closeSheet(); showCallCard(l, false); };
   $('#logm').onclick = () => openDisposition(l);
-  $('#vdone').onclick = () => openDisposition(l, 'visit_done');
+  $('#vdone').onclick = () => openVisitFeedback(l, reopen);
+  $('#prop').onclick = () => pickProperty(l, () => openLead(l));
+  $('#deal').onclick = () => openDealForm(DL.length ? { deal: DL[0], lead: l } : { lead: l }, reopen);
+  document.querySelectorAll('.page [data-did]').forEach((b) => (b.onclick = () => openDealForm({ deal: DL.find((x) => String(x.id) === b.dataset.did), lead: l }, reopen)));
+  if ($('#cin')) $('#cin').onclick = () => checkIn(l, reopen);
   $('#shp').onclick = () => shareProject(l);
   $('#wa').onclick = () => openWhatsApp(l);
   if ($('#vrem')) $('#vrem').onclick = () => sendWhatsApp(l, visitReminder(l));
@@ -1083,6 +1104,7 @@ function openDisposition(lead, preset) {
     if (S.callRes[String(lead.id)]) S.callRes[String(lead.id)].used = true;
     closeSheet(); toast('Saved'); setTimeout(syncAlarms, 800);
     const after = () => (next ? callNext() : refresh());
+    if (st.outcome === 'booked') return openDealForm({ lead: { ...lead, status: 'booked' } }, after);
     if (st.outcome === 'no_answer') return openWhatsApp(lead, after);
     after();
   };
@@ -1187,9 +1209,10 @@ async function viewDash(el) {
   ${tempRow(a, {})}
   <div class="fun"><h3>Connected calls · last 7 days <span>best: ${Math.max(...days.map((x) => x.n))}</span></h3>
     <div class="bars">${days.map((x, i) => `<div class="${i === 6 ? 't' : ''}"><span>${x.n}</span><i style="height:${Math.round((x.n / mx) * 62) + 3}px"></i>${i === 6 ? 'Today' : x.d.toLocaleDateString('en-IN', { weekday: 'short' })}</div>`).join('')}</div></div>
-  <div class="grid">${tile(a.booked, '✅ Booked clients', goAttr({ status: 'booked' }), '', 'gold full')}</div>`;
+  <div class="grid">${tile(a.booked, '✅ Booked clients', goAttr({ status: 'booked' }), '', 'gold full')}</div>
+  <div id="moneyrow"></div>`;
   el.querySelectorAll('.seg [data-r]').forEach((b) => (b.onclick = () => { S.statRange = b.dataset.r; viewDash(el); }));
-  bindGo(el);
+  bindGo(el); moneyRow(el);
 }
 
 async function viewAdminDash(el) {
@@ -1211,6 +1234,7 @@ async function viewAdminDash(el) {
     ${tile(all.site_visit, 'Site visits booked', goAttr({ status: 'site_visit', sort: 'fu' }), `${all.visit_done} done so far`)}
     ${tile(all.booked, '✅ Booked clients', goAttr({ status: 'booked' }), '', 'gold full')}
   </div>
+  <div id="moneyrow"></div>
   <div class="sec"><h2>Team today</h2><span class="note" style="margin:0">tap any number</span></div>
   <div class="tablewrap"><table><tr><th>Agent</th><th>Leads</th><th>New</th><th>Connected (target ${TARGET_CONN})</th><th>Interested</th><th>Call back</th><th>No answer</th><th>Visit booked</th><th>Visit done</th><th>Negotiation</th><th>Booked</th><th>Not int.</th><th>Hot</th><th>Warm</th></tr>
   ${ag.map((u) => { const x = aggLeads(rows, u.id), A = { agent: u.id }, d = dsx.find((r) => r.agent_id === u.id) || {}; return `<tr><td class="go" ${goAttr({ ...A, status: 'all' })}>${esc(u.full_name || u.email)}</td>${cell(x.total, { ...A, status: 'all' })}${cell(x.new, { ...A, status: 'new', sort: 'old' })}<td class="go" data-calls="${esc(u.id)}" data-who="${esc(u.full_name || u.email)}"><b>${Number(d.connected || 0)}</b> <small>of ${Number(d.dialed || 0)} dialed</small></td>${cell(x.interested, { ...A, status: 'interested', sort: 'fu' })}${cell(x.call_back, { ...A, status: 'call_back', sort: 'fu' })}${cell(x.no_answer, { ...A, status: 'no_answer', sort: 'fu' })}${cell(x.site_visit, { ...A, status: 'site_visit', sort: 'fu' })}${cell(x.visit_done, { ...A, status: 'visit_done' })}${cell(x.negotiation, { ...A, status: 'negotiation', sort: 'fu' })}${cell(x.booked, { ...A, status: 'booked' })}${cell(x.not_interested, { ...A, status: 'not_interested' })}${cell(x.hot, { ...A, status: 'active', temp: 'hot', sort: 'fu' })}${cell(x.warm, { ...A, status: 'active', temp: 'warm', sort: 'fu' })}</tr>`; }).join('')}</table></div>
@@ -1220,7 +1244,7 @@ async function viewAdminDash(el) {
   // "Connected calls today" opens a chooser of agents
   const ct = [...el.querySelectorAll('.stat')].find((x) => x.dataset.title === 'Calls today');
   if (ct) ct.onclick = () => { openSheet(`<h3>Calls today</h3><div class="menu" style="margin-top:10px">${ag.map((u) => { const d = dsx.find((r) => r.agent_id === u.id) || {}; return `<button class="trow" data-ag="${esc(u.id)}" data-who="${esc(u.full_name || u.email)}"><span class="tx"><b>${esc(u.full_name || u.email)}</b><small>${Number(d.connected || 0)} connected of ${Number(d.dialed || 0)} dialed</small></span><span class="chev">${ic('chev')}</span></button>`; }).join('')}</div>`); document.querySelectorAll('#sheet-root [data-ag]').forEach((b) => (b.onclick = () => openCalls(b.dataset.ag, b.dataset.who))); };
-  bindGo(el);
+  bindGo(el); moneyRow(el);
   if ($('#pap')) $('#pap').onclick = () => { S.tab = 'appr'; renderShell(); };
   sb.rpc('recordings_usage').then(({ data }) => {
     const u = data && data[0];
@@ -1710,16 +1734,17 @@ function manageUser(u, el) {
   }
 }
 
-boot();
 
 // ---------- Site visits ----------
 async function viewVisits(el) {
   el.innerHTML = '<div class="empty">Loading…</div>';
   const mine = (q) => (isAdmin() ? q : q.eq('assigned_to', S.profile.id));
-  const [upR, doneR] = await Promise.all([
+  const [upR, doneR, ciR] = await Promise.all([
     mine(sb.from('leads').select(LEAD_SELECT).eq('status', 'site_visit')).order('next_followup', { ascending: true, nullsFirst: false }).limit(300),
     mine(sb.from('leads').select(LEAD_SELECT).not('visit_done_at', 'is', null)).order('visit_done_at', { ascending: false }).limit(200),
+    sb.from('site_visits').select('lead_id,checkin_at').gte('checkin_at', startOfToday().toISOString()),
   ]);
+  const ciAt = {}; (ciR.data || []).forEach((v) => (ciAt[v.lead_id] = v.checkin_at));
   if (upR.error) return (el.innerHTML = `<div class="empty">${esc(upR.error.message)}</div>`);
   const sod = startOfToday().getTime();
   const booked = upR.data || [], done = doneR.data || [];
@@ -1739,7 +1764,8 @@ async function viewVisits(el) {
       <div class="note" style="margin:2px 0 0">${esc([l.project, l.place].filter(Boolean).join(' · ') || l.phone)}${isAdmin() ? ' · 👤 ' + esc(l.agent ? l.agent.full_name : 'Unassigned') : ''}</div>
       ${kind === 'done' ? `<div class="sub" style="margin-top:6px"><span class="pill ${esc(l.status)}">${STATUS[l.status]}</span> <span class="note">visited ${dayName(at)}</span></div>` : ''}
       ${kind === 'late' ? `<div class="note over" style="margin:4px 0 0">Visit was ${at ? whenTxt(at) : 'booked'}. Did it happen?</div>` : ''}</div></div>
-      ${kind === 'up' ? `<div class="btns" style="margin-top:10px"><button class="btn sm" data-a="call" data-id="${l.id}">${ic('phone', 'width:16px;height:16px')} Call</button><button class="btn wa sm" data-a="rem" data-id="${l.id}">${ic('chat', 'width:16px;height:16px')} Remind</button><button class="btn o sm" data-a="done" data-id="${l.id}">✓ Done</button></div>` : ''}
+      ${kind === 'up' ? `<div class="btns" style="margin-top:10px"><button class="btn sm" data-a="call" data-id="${l.id}">${ic('phone', 'width:16px;height:16px')} Call</button><button class="btn wa sm" data-a="rem" data-id="${l.id}">${ic('chat', 'width:16px;height:16px')} Remind</button><button class="btn o sm" data-a="done" data-id="${l.id}">✓ Done</button></div>
+        ${dkey(at) === dkey(new Date()) ? (ciAt[l.id] ? `<div class="note" style="color:var(--green);font-weight:650;margin:8px 0 0">📍 Checked in at the site at ${hm(ciAt[l.id])}</div>` : `<button class="btn ghost block sm" style="margin-top:8px" data-a="cin" data-id="${l.id}">${ic('pin', 'width:16px;height:16px')} I've reached the site</button>`) : ''}` : ''}
       ${kind === 'late' ? `<div class="btns" style="margin-top:10px"><button class="btn sm" data-a="done" data-id="${l.id}">✓ Yes, visit done</button><button class="btn o sm" data-a="upd" data-id="${l.id}">Reschedule / update</button></div>` : ''}</div>`;
   };
   let body = '';
@@ -1765,7 +1791,8 @@ async function viewVisits(el) {
     const a = b.dataset.a;
     if (a === 'call') showCallCard(l, false);
     else if (a === 'rem') sendWhatsApp(l, visitReminder(l));
-    else if (a === 'done') openDisposition(l, 'visit_done');
+    else if (a === 'done') openVisitFeedback(l, () => viewVisits(el));
+    else if (a === 'cin') checkIn(l, () => viewVisits(el));
     else openDisposition(l);
   }));
 }
@@ -1775,6 +1802,11 @@ function viewMore(el) {
   const p = S.profile;
   const item = (id, icn, cls, title, sub, badge) => `<button class="trow" id="${id}"><span class="ic ${cls}">${ic(icn)}</span><span class="tx"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span>${badge ? `<span class="n red" style="font-size:15px">${badge}</span>` : ''}<span class="chev">${ic('chev')}</span></button>`;
   el.innerHTML = `<div class="card mprof"><div class="av">${esc(initials(isAdmin() ? 'Admin' : p.full_name || p.email))}</div><div style="min-width:0"><b style="font-size:16px">${esc(isAdmin() ? 'Admin' : (p.full_name || p.email))}</b><div class="note" style="margin:2px 0 0">${esc(p.email || '')}${p.agent_code ? ' · ' + esc(p.agent_code) : ''}</div></div></div>
+  <div class="menu">
+    ${item('m-props', 'home', 'blue', 'Properties', 'Flats for rent and resale, ready to send')}
+    ${item('m-deals', 'star', 'green', isAdmin() ? 'Deals & brokerage' : 'My deals', 'Bookings, brokerage received and pending')}
+    ${item('m-rep', 'chart', 'violet', isAdmin() ? 'Reports' : 'My report', 'Where leads come from, visits, bookings, leaderboard')}
+  </div>
   ${isAdmin() ? `<div class="menu">
     ${item('m-appr', 'clip', 'amber', 'Approvals', 'Referral leads sent by employees', S.pendCount || '')}
     ${item('m-import', 'upload', 'blue', 'Import leads', 'Upload an Excel file of numbers')}
@@ -1796,6 +1828,7 @@ function viewMore(el) {
   ${footerHtml()}`;
   const on = (id, fn) => { const b = $('#' + id); if (b) b.onclick = fn; };
   const tab = (t) => () => { S.tab = t; window.scrollTo(0, 0); renderShell(); };
+  on('m-props', tab('props')); on('m-deals', tab('deals')); on('m-rep', tab('reports'));
   on('m-appr', tab('appr')); on('m-import', tab('import')); on('m-dist', tab('dist')); on('m-disp', tab('disp')); on('m-proj', tab('proj'));
   on('m-exp', openExport); on('m-tpl', manageTemplates);
   on('m-add', () => openAddLead(() => { S.tab = 'leads'; renderShell(); }));
@@ -1811,3 +1844,358 @@ function viewMore(el) {
   on('m-bell', onBell); on('m-pw', openChangePassword); on('m-lo', logout);
   addCatcherCard($('#catwrap'));
 }
+
+// ---------- money helpers ----------
+const inr = (n) => (n === null || n === undefined || n === '' || isNaN(Number(n)) ? '' : '₹' + Math.round(Number(n)).toLocaleString('en-IN'));
+const money = (n) => { n = Number(n); if (!n) return ''; if (n >= 1e7) return '₹' + +(n / 1e7).toFixed(2) + ' Cr'; if (n >= 1e5) return '₹' + +(n / 1e5).toFixed(2) + ' L'; return inr(n); };
+const numIn = (id) => { const v = String(($('#' + id) || {}).value || '').replace(/[,₹\s]/g, ''); return v === '' || isNaN(Number(v)) ? null : Number(v); };
+const chipPick = (box, multi, onChange) => document.querySelectorAll(`#${box} .chip`).forEach((c) => (c.onclick = () => {
+  if (multi) c.classList.toggle('on'); else { const was = c.classList.contains('on'); document.querySelectorAll(`#${box} .chip`).forEach((x) => x.classList.remove('on')); if (!was) c.classList.add('on'); }
+  if (onChange) onChange();
+}));
+const chipVals = (box) => [...document.querySelectorAll(`#${box} .chip.on`)].map((c) => c.dataset.v);
+
+// ---------- site visit: check-in at the site and feedback after the visit ----------
+const V_LIKES = ['Location', 'Price', 'Layout', 'Amenities', 'View', 'Builder', 'Possession date', 'Society'];
+const V_CONCERNS = ['Budget / price', 'Location', 'Size', 'Possession date', 'Parking', 'Vastu', 'Family to decide', 'Comparing other projects'];
+const V_NEXT = ['Thinking / family discussion', 'Wants a second visit', 'Ready to negotiate', 'Wants to book', 'Not interested'];
+async function checkIn(l, after) {
+  toast('Getting your location…');
+  const pos = await new Promise((res) => {
+    if (!navigator.geolocation) return res(null);
+    setTimeout(() => res(null), 10000); // never wait more than 10 seconds
+    navigator.geolocation.getCurrentPosition((p) => res(p), () => res(null), { enableHighAccuracy: true, timeout: 9000, maximumAge: 60000 });
+  });
+  const row = { lead_id: l.id, project: l.project || null, scheduled_at: l.next_followup || null, checkin_at: new Date().toISOString() };
+  if (pos) Object.assign(row, { checkin_lat: pos.coords.latitude, checkin_lng: pos.coords.longitude, checkin_acc: Math.round(pos.coords.accuracy) });
+  const { error } = await sb.from('site_visits').insert(row);
+  if (error) return toast(error.message);
+  toast(pos ? '📍 Checked in at the site. Location saved.' : '✅ Checked in. (Location was not available.)');
+  if (after) after();
+}
+function openVisitFeedback(l, after) {
+  openSheet(`<h3>🏠 Site visit done</h3><div class="note">${esc(l.name || '')} · ${esc(l.phone)}${l.project ? ' · ' + esc(l.project) : ''}</div>
+    <label>When did the visit happen?</label><input id="vfd" type="datetime-local">
+    <label>How much did they like it?</label><div class="chips" id="vfr">${[1, 2, 3, 4, 5].map((n) => `<button class="chip" data-v="${n}">${n} ★</button>`).join('')}</div>
+    <label>What they liked</label><div class="chips" id="vfl">${V_LIKES.map((x) => `<button class="chip" data-v="${esc(x)}">${esc(x)}</button>`).join('')}</div>
+    <label>Their concerns</label><div class="chips" id="vfc">${V_CONCERNS.map((x) => `<button class="chip" data-v="${esc(x)}">${esc(x)}</button>`).join('')}</div>
+    <label>Next step</label><div class="chips" id="vfn">${V_NEXT.map((x) => `<button class="chip" data-v="${esc(x)}">${esc(x)}</button>`).join('')}</div>
+    <div id="vffw"><label>Next follow-up</label><input id="vff" type="datetime-local"></div>
+    <label>Anything else they said (optional)</label><textarea id="vfnote"></textarea>
+    <div class="row" style="margin-top:14px"><button class="btn ghost" id="vfx">Cancel</button><button class="btn gold" id="vfs">Save visit</button></div>`);
+  $('#vfd').value = localInput(new Date()); $('#vfd').max = localInput(new Date(Date.now() + 10 * 60e3));
+  $('#vff').value = localInput(tomorrow11());
+  chipPick('vfr', false); chipPick('vfl', true); chipPick('vfc', true);
+  chipPick('vfn', false, () => { $('#vffw').style.display = chipVals('vfn')[0] === 'Not interested' ? 'none' : 'block'; });
+  $('#vfx').onclick = () => { closeSheet(); if (after) after(); };
+  $('#vfs').onclick = async () => {
+    const v = new Date($('#vfd').value);
+    if (!$('#vfd').value || isNaN(v.getTime())) return toast('Please enter when the site visit happened');
+    if (v.getTime() > Date.now() + 10 * 60e3) return toast('The site visit time cannot be in the future');
+    const rating = Number(chipVals('vfr')[0] || 0), liked = chipVals('vfl'), concerns = chipVals('vfc'), next = chipVals('vfn')[0] || '', extra = $('#vfnote').value.trim();
+    const noFu = next === 'Not interested';
+    const fu = !noFu && $('#vff').value ? new Date($('#vff').value).toISOString() : null;
+    const note = [rating ? `Liked it ${rating}/5` : '', liked.length ? 'Liked: ' + liked.join(', ') : '', concerns.length ? 'Concerns: ' + concerns.join(', ') : '', next ? 'Next: ' + next : '', extra].filter(Boolean).join(' · ');
+    // how warm the lead is now: what they want next counts more than the stars
+    const temp = noFu ? 'cold' : ['Wants to book', 'Ready to negotiate'].includes(next) ? 'hot' : rating >= 4 ? 'hot' : rating === 3 ? 'warm' : rating ? 'cold' : null;
+    $('#vfs').disabled = true;
+    const { error } = await sb.from('calls').insert({ lead_id: l.id, agent_id: S.profile.id, outcome: 'visit_done', temperature: temp, note: note || null, followup_at: fu, visit_done_at: v.toISOString() });
+    if (error) { $('#vfs').disabled = false; return toast(error.message); }
+    // keep the feedback with the check-in made at the site that day if there is one, otherwise as a new visit record
+    const fb = { visited_at: v.toISOString(), rating: rating || null, liked: liked.join(', ') || null, concerns: concerns.join(', ') || null, next_step: next || null, note: extra || null };
+    const day0 = new Date(v); day0.setHours(0, 0, 0, 0);
+    const { data: ci } = await sb.from('site_visits').select('id').eq('lead_id', l.id).gte('checkin_at', day0.toISOString()).lt('checkin_at', new Date(day0.getTime() + 864e5).toISOString()).is('rating', null).order('checkin_at', { ascending: false }).limit(1);
+    const r2 = ci && ci.length ? await sb.from('site_visits').update(fb).eq('id', ci[0].id) : await sb.from('site_visits').insert({ lead_id: l.id, project: l.project || null, scheduled_at: l.next_followup || null, ...fb });
+    closeSheet(); toast(r2.error ? '🏠 Visit saved (the feedback card could not be saved: ' + r2.error.message + ')' : '🏠 Visit saved'); setTimeout(syncAlarms, 800);
+    if (after) after(); else refresh();
+  };
+}
+const stars = (n) => (n ? '<span style="letter-spacing:1px;white-space:nowrap"><span style="color:#f59e0b">' + '★'.repeat(n) + '</span><span style="color:#d5dbe6">' + '★'.repeat(5 - n) + '</span></span>' : '');
+function visitFeedbackCard(rows) {
+  if (!rows || !rows.length) return '';
+  return `<div class="pcard"><h3>🏠 Site visits · ${rows.length}</h3>${rows.map((v) => `<div style="padding:6px 0;border-top:1px solid var(--line)">
+    <div style="display:flex;justify-content:space-between;gap:8px"><b style="font-size:13.5px">${fmt(v.visited_at || v.checkin_at || v.created_at)}</b>${stars(v.rating)}</div>
+    ${v.liked ? `<div class="note" style="margin:2px 0 0">👍 ${esc(v.liked)}</div>` : ''}${v.concerns ? `<div class="note" style="margin:2px 0 0">⚠️ ${esc(v.concerns)}</div>` : ''}${v.next_step ? `<div class="note" style="margin:2px 0 0">➡️ ${esc(v.next_step)}</div>` : ''}${v.note ? `<div class="note" style="margin:2px 0 0">${esc(v.note)}</div>` : ''}
+    ${v.checkin_at ? `<div class="note" style="margin:2px 0 0">📍 Checked in at ${new Date(v.checkin_at).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true })}${v.checkin_lat ? ` · <a href="https://maps.google.com/?q=${v.checkin_lat},${v.checkin_lng}" target="_blank" rel="noopener" style="color:var(--blue)">see on map</a>` : ''}</div>` : ''}</div>`).join('')}</div>`;
+}
+
+// ---------- properties: rentals, resale flats and project units ----------
+const PKIND = { rent: 'For rent', resale: 'Resale', new: 'New project' };
+const PSTAT = { available: 'Available', on_hold: 'On hold', closed: 'Rented / sold' };
+const hiddenName = (p) => p.hide_name || /divinity/i.test(p.project || '');
+const propName = (p) => p.title || [p.bhk ? `${+p.bhk} BHK` : '', p.project].filter(Boolean).join(' · ') || 'Property';
+const propPrice = (p) => (p.kind === 'rent' ? (p.rent ? inr(p.rent) + '/month' : '') + (p.deposit ? ' · deposit ' + money(p.deposit) : '') : money(p.price));
+function propText(p, l) {
+  const first = l ? ((l.name || '').trim().split(/\s+/)[0]) || '' : '';
+  const agent = (isAdmin() ? '' : S.profile.full_name || '') || 'Stand Tall Realty';
+  const what = `${p.bhk ? +p.bhk + ' BHK ' : ''}${p.kind === 'rent' ? 'flat for rent' : p.kind === 'new' ? 'flat in a new project' : 'flat for sale'}`;
+  const where = [hiddenName(p) ? '' : p.project, p.area].filter(Boolean).join(', ');
+  const BR = '\u2063';
+  return [l ? `Hello${first ? ' ' + first : ''}, this is ${agent} from Stand Tall Realty, Pune.` : 'Stand Tall Realty, Pune', BR,
+    `*${what[0].toUpperCase() + what.slice(1)}*${where ? '\n📍 ' + where : ''}`,
+    p.kind === 'rent' ? (p.rent ? `💰 Rent ${inr(p.rent)} a month${p.deposit ? ', deposit ' + inr(p.deposit) : ''}` : '') : (p.price ? `💰 Price ${money(p.price)}` : ''),
+    p.carpet_sqft ? `📐 ${p.carpet_sqft} sq.ft carpet` : '', p.furnishing ? `🛋 ${p.furnishing}` : '', p.floor ? `🏢 Floor ${p.floor}` : '', p.parking ? `🚗 Parking: ${p.parking}` : '',
+    p.available_from ? `📅 Available from ${new Date(p.available_from).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}` : '',
+    p.details ? '\n' + p.details.split('\n').filter((x) => !/INTERNAL/i.test(x)).join('\n') : '',
+    p.photos ? '\n📷 Photos:\n' + p.photos.split(/\s+/).filter((x) => /^https?:\/\//.test(x)).join('\n') : '', p.video_url ? `🎥 Video: ${p.video_url}` : '', BR,
+    `For a visit, call or WhatsApp ${BRAND.phone}.`, BRAND.site].filter(Boolean).map((x) => (x === BR ? '' : x)).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+function propCard(p) {
+  return `<div class="card lead" data-pid="${p.id}"><div class="av" style="background:linear-gradient(135deg,#2457c5,#0e1e3a);border-radius:12px">${p.bhk ? +p.bhk : '🏠'}</div>
+    <div class="mid"><div class="nm">${esc(propName(p))} ${hiddenName(p) ? '<span class="src">name hidden</span>' : ''}</div>
+      <div class="ph">${esc([PKIND[p.kind], p.area, p.furnishing].filter(Boolean).join(' · '))}</div>
+      <div class="sub"><b style="color:var(--text)">${esc(propPrice(p))}</b><span class="pill ${p.status === 'available' ? 'interested' : p.status === 'on_hold' ? 'call_back' : 'not_interested'}">${PSTAT[p.status]}</span></div></div>
+    <div class="acts"><button class="rb ch" data-share="${p.id}" title="Share on WhatsApp">${ic('send')}</button></div></div>`;
+}
+async function viewProperties(el) {
+  el.innerHTML = '<div class="empty">Loading…</div>';
+  const { data, error } = await sb.from('properties').select('*').order('created_at', { ascending: false }).limit(1000);
+  if (error) return (el.innerHTML = `<div class="empty">${esc(error.message)}</div>`);
+  const all = data || [];
+  const f = S.propF || (S.propF = { kind: '', bhk: '', q: '', status: 'available' });
+  const draw = () => {
+    const q = f.q.toLowerCase();
+    const list = all.filter((p) => (!f.kind || p.kind === f.kind) && (!f.status || p.status === f.status) && (!f.bhk || (f.bhk === '4' ? Number(p.bhk) >= 4 : Math.floor(Number(p.bhk)) === Number(f.bhk)))
+      && (!q || [p.title, p.project, p.area, p.details, p.owner_name].filter(Boolean).join(' ').toLowerCase().includes(q)));
+    $('#plist').innerHTML = list.length ? list.map(propCard).join('') : `<div class="empty">No properties here yet.<div class="note">Tap + to add a flat for rent or sale.</div></div>`;
+    $('#pcnt').textContent = `${list.length} propert${list.length === 1 ? 'y' : 'ies'}`;
+    document.querySelectorAll('#ptabs .tab').forEach((t) => t.classList.toggle('on', t.dataset.k === f.kind));
+    document.querySelectorAll('#pbhk .qc').forEach((t) => t.classList.toggle('on', t.dataset.b === f.bhk));
+    $('#pst').classList.toggle('on', f.status === 'available');
+    document.querySelectorAll('#plist [data-pid]').forEach((c) => (c.onclick = () => editProperty(all.find((x) => String(x.id) === c.dataset.pid), () => viewProperties(el))));
+    document.querySelectorAll('#plist [data-share]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); const p = all.find((x) => String(x.id) === b.dataset.share); window.open('https://wa.me/?text=' + encodeURIComponent(propText(p, null)), '_blank'); }));
+  };
+  el.innerHTML = `<div class="search"><div class="f">${ic('search')}<input id="pq" type="search" placeholder="Search society, area or owner" value="${esc(f.q)}"></div></div>
+    <div class="tabs" id="ptabs">${[['', 'All'], ['rent', 'For rent'], ['resale', 'Resale'], ['new', 'New project']].map(([k, v]) => `<button class="tab" data-k="${k}">${v}</button>`).join('')}</div>
+    <div class="qf" id="pbhk">${['1', '2', '3', '4'].map((b) => `<button class="qc" data-b="${b}">${b === '4' ? '4+' : b} BHK</button>`).join('')}<button class="qc" id="pst">Available</button></div>
+    <div class="sortrow"><div id="pcnt"></div></div><div id="plist"></div>
+    <button class="fab" id="padd" title="Add a property">${ic('plus')}</button>`;
+  let t; $('#pq').oninput = (e) => { clearTimeout(t); t = setTimeout(() => { f.q = e.target.value.trim(); draw(); }, 250); };
+  document.querySelectorAll('#ptabs .tab').forEach((b) => (b.onclick = () => { f.kind = b.dataset.k; draw(); }));
+  document.querySelectorAll('#pbhk [data-b]').forEach((b) => (b.onclick = () => { f.bhk = f.bhk === b.dataset.b ? '' : b.dataset.b; draw(); }));
+  $('#pst').onclick = () => { f.status = f.status ? '' : 'available'; draw(); };
+  $('#padd').onclick = () => editProperty(null, () => viewProperties(el));
+  draw();
+}
+function editProperty(p, after) {
+  const x = p || { kind: 'rent', status: 'available' };
+  const canEdit = !p || isAdmin() || p.added_by === S.profile.id;
+  const v = (k) => esc(x[k] === null || x[k] === undefined ? '' : x[k]);
+  openSheet(`<h3>${p ? 'Property' : 'Add a property'}</h3>${p && !canEdit ? '<div class="note">Only the person who added it or the admin can change it.</div>' : ''}
+    <label>Type</label><div class="chips" id="pk">${Object.entries(PKIND).map(([k, n]) => `<button class="chip ${x.kind === k ? 'on' : ''}" data-v="${k}">${n}</button>`).join('')}</div>
+    <div class="row"><div><label>BHK</label><input id="pf_bhk" type="number" step="0.5" min="0" value="${v('bhk')}" placeholder="2"></div><div><label>Carpet (sq.ft)</label><input id="pf_sq" type="number" min="0" value="${v('carpet_sqft')}"></div></div>
+    <label>Society / project</label><input id="pf_proj" type="text" value="${v('project')}" placeholder="e.g. Capricorn Green">
+    <label><input type="checkbox" id="pf_hide" ${x.hide_name ? 'checked' : ''}> Don't show the society name to customers</label>
+    <label>Area</label><input id="pf_area" type="text" value="${v('area')}" placeholder="e.g. Kondhwa, behind D-Mart">
+    <div id="pf_rentw" class="row"><div><label>Rent a month (₹)</label><input id="pf_rent" type="text" inputmode="numeric" value="${v('rent')}"></div><div><label>Deposit (₹)</label><input id="pf_dep" type="text" inputmode="numeric" value="${v('deposit')}"></div></div>
+    <div id="pf_pricew"><label>Price (₹)</label><input id="pf_price" type="text" inputmode="numeric" value="${v('price')}" placeholder="e.g. 9500000"></div>
+    <div class="row"><div><label>Furnishing</label><select id="pf_furn">${['', 'Unfurnished', 'Semi-furnished', 'Fully furnished'].map((o) => `<option ${x.furnishing === o ? 'selected' : ''} value="${o}">${o || 'Not set'}</option>`).join('')}</select></div><div><label>Floor</label><input id="pf_floor" type="text" value="${v('floor')}"></div></div>
+    <div class="row"><div><label>Parking</label><input id="pf_park" type="text" value="${v('parking')}" placeholder="1 covered"></div><div><label>Available from</label><input id="pf_from" type="date" value="${v('available_from')}"></div></div>
+    <div class="row"><div><label>Owner name</label><input id="pf_on" type="text" value="${v('owner_name')}"></div><div><label>Owner phone</label><input id="pf_op" type="tel" value="${v('owner_phone')}"></div></div>
+    <div class="note">Owner details stay inside the CRM. They are never sent to customers.</div>
+    <label>Photo links (one per line)</label><textarea id="pf_ph" style="min-height:60px">${v('photos')}</textarea>
+    <label>Video link</label><input id="pf_vid" type="text" value="${v('video_url')}">
+    <label>Details for customers</label><textarea id="pf_det" placeholder="Amenities, rules (family / bachelors), maintenance… Lines with INTERNAL are not sent">${v('details')}</textarea>
+    <label>Status</label><select id="pf_st">${Object.entries(PSTAT).map(([k, n]) => `<option value="${k}" ${x.status === k ? 'selected' : ''}>${n}</option>`).join('')}</select>
+    ${canEdit ? `<div class="row" style="margin-top:14px"><button class="btn ghost" id="pfx">Close</button><button class="btn gold" id="pfs">Save</button></div>` : '<button class="btn ghost block" style="margin-top:14px" id="pfx">Close</button>'}
+    ${p ? `<button class="btn wa block" style="margin-top:8px" id="pfsh">${ic('send', 'width:16px;height:16px')} Share on WhatsApp</button>` : ''}
+    ${p && isAdmin() ? '<button class="btn red block sm" style="margin-top:8px" id="pfd">Delete property</button>' : ''}`);
+  const showKind = () => { const k = chipVals('pk')[0] || 'rent'; $('#pf_rentw').style.display = k === 'rent' ? 'flex' : 'none'; $('#pf_pricew').style.display = k === 'rent' ? 'none' : 'block'; };
+  chipPick('pk', false, showKind); showKind();
+  $('#pfx').onclick = closeSheet;
+  if ($('#pfsh')) $('#pfsh').onclick = () => window.open('https://wa.me/?text=' + encodeURIComponent(propText(p, null)), '_blank');
+  if ($('#pfd')) $('#pfd').onclick = async () => { if (!window.confirm('Delete this property?')) return; const { error } = await sb.from('properties').delete().eq('id', p.id); if (error) return toast(error.message); closeSheet(); toast('Deleted'); if (after) after(); };
+  if ($('#pfs')) $('#pfs').onclick = async () => {
+    const kind = chipVals('pk')[0] || 'rent';
+    const row = { kind, bhk: numIn('pf_bhk'), carpet_sqft: numIn('pf_sq'), project: $('#pf_proj').value.trim() || null, hide_name: $('#pf_hide').checked, area: $('#pf_area').value.trim() || null,
+      rent: kind === 'rent' ? numIn('pf_rent') : null, deposit: kind === 'rent' ? numIn('pf_dep') : null, price: kind === 'rent' ? null : numIn('pf_price'),
+      furnishing: $('#pf_furn').value || null, floor: $('#pf_floor').value.trim() || null, parking: $('#pf_park').value.trim() || null, available_from: $('#pf_from').value || null,
+      owner_name: $('#pf_on').value.trim() || null, owner_phone: $('#pf_op').value.trim() || null, photos: $('#pf_ph').value.trim() || null, video_url: $('#pf_vid').value.trim() || null,
+      details: $('#pf_det').value.trim() || null, status: $('#pf_st').value };
+    if (!row.project && !row.area) return toast('Enter the society or the area');
+    const { error } = p ? await sb.from('properties').update(row).eq('id', p.id) : await sb.from('properties').insert(row);
+    if (error) return toast(error.message);
+    closeSheet(); toast('Saved'); if (after) after();
+  };
+}
+// choose a property and send it to this lead on WhatsApp (best matches first)
+async function pickProperty(l, after) {
+  openSheet('<div class="empty">Loading…</div>');
+  const { data } = await sb.from('properties').select('*').eq('status', 'available').limit(500);
+  const words = (String(l.project || '') + ' ' + String(l.place || '') + ' ' + String(l.budget || '')).toLowerCase();
+  const wantsRent = /rent/.test(words) || /rent/i.test(l.source || '');
+  const score = (p) => (wantsRent === (p.kind === 'rent') ? 2 : 0) + ([p.project, p.area].filter(Boolean).some((w) => w.toLowerCase().split(/[,\s]+/).some((t) => t.length > 3 && words.includes(t))) ? 3 : 0);
+  const list = (data || []).sort((a, b) => score(b) - score(a));
+  openSheet(`<h3>🏘 Send a property</h3><div class="note">Best matches for ${esc(l.name || l.phone)} are on top. WhatsApp opens with the details ready.</div>
+    ${list.map((p) => `<button class="card tpl" data-p="${p.id}" style="width:100%;text-align:left;border:1px solid var(--line)"><b>${esc(propName(p))}</b>${score(p) >= 3 ? ' <span class="src meta">match</span>' : ''}<div class="sub">${esc([PKIND[p.kind], p.area, propPrice(p)].filter(Boolean).join(' · '))}</div></button>`).join('') || '<div class="empty">No available properties yet. Add them from More → Properties.</div>'}
+    <button class="btn ghost block" style="margin-top:8px" id="ppc">Close</button>`);
+  const back = () => { closeSheet(); if (after) after(); };
+  $('#ppc').onclick = back;
+  document.querySelectorAll('#sheet-root [data-p]').forEach((b) => (b.onclick = () => { sendWhatsApp(l, propText(list.find((x) => String(x.id) === b.dataset.p), l)); back(); }));
+}
+
+// ---------- deals and brokerage ----------
+const DSTAT = { booked: 'Booked', agreement: 'Agreement done', registered: 'Registered', cancelled: 'Cancelled' };
+function openDealForm(o, after) {
+  const d = o.deal || {}, l = o.lead || null;
+  const x = { kind: d.kind || (l && /rent/i.test(String(l.project || '')) ? 'rent' : 'sale'), customer_name: d.customer_name || (l && l.name) || '', project: d.project || (l && l.project) || '',
+    deal_value: d.deal_value ?? '', brokerage_pct: d.brokerage_pct ?? '', brokerage_amount: d.brokerage_amount ?? '', received: d.received ?? '', booking_date: d.booking_date || new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }), status: d.status || 'booked', notes: d.notes || '' };
+  // the admin can say which agent closed it (it counts in that agent's numbers)
+  const agentId = d.agent_id || (l && l.assigned_to) || S.profile.id;
+  const agentOpts = [[S.profile.id, 'Admin']].concat((S.agents || []).filter((a) => a.role === 'agent' && (a.active || a.id === agentId)).map((a) => [a.id, a.full_name || a.email]));
+  const askBook = !d.id && l && l.status !== 'booked';
+  openSheet(`<h3>💼 ${d.id ? 'Deal' : 'Add deal details'}</h3><div class="note">${l ? esc(l.name || l.phone) + ' · ' : ''}Brokerage is worked out from the % if you leave the amount empty.</div>
+    ${isAdmin() ? `<label>Agent who closed it</label><select id="df_ag">${agentOpts.map(([id, n]) => `<option value="${id}" ${id === agentId ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>` : ''}
+    <label>Type</label><div class="chips" id="dk">${[['sale', 'Sale'], ['rent', 'Rent']].map(([k, n]) => `<button class="chip ${x.kind === k ? 'on' : ''}" data-v="${k}">${n}</button>`).join('')}</div>
+    <label>Customer</label><input id="df_c" type="text" value="${esc(x.customer_name)}">
+    <label>Project / society</label><input id="df_p" type="text" value="${esc(x.project)}">
+    <label id="df_vl">Deal value (₹)</label><input id="df_v" type="text" inputmode="numeric" value="${esc(x.deal_value)}">
+    <div class="row"><div><label>Brokerage %</label><input id="df_pct" type="text" inputmode="decimal" value="${esc(x.brokerage_pct)}" placeholder="1"></div><div><label>Brokerage (₹)</label><input id="df_amt" type="text" inputmode="numeric" value="${esc(x.brokerage_amount)}"></div></div>
+    <div class="row"><div><label>Received so far (₹)</label><input id="df_r" type="text" inputmode="numeric" value="${esc(x.received)}"></div><div><label>Booking date</label><input id="df_d" type="date" value="${esc(x.booking_date)}"></div></div>
+    <label>Status</label><select id="df_s">${Object.entries(DSTAT).map(([k, n]) => `<option value="${k}" ${x.status === k ? 'selected' : ''}>${n}</option>`).join('')}</select>
+    <label>Notes</label><textarea id="df_n" placeholder="Payment dates, cheque details, who pays the brokerage…">${esc(x.notes)}</textarea>
+    ${askBook ? '<label><input type="checkbox" id="df_bk" checked> Also move this lead to “Booked”</label>' : ''}
+    <div class="note" id="df_calc"></div>
+    <div class="row" style="margin-top:12px"><button class="btn ghost" id="dfx">${d.id ? 'Close' : 'Later'}</button><button class="btn gold" id="dfs">Save deal</button></div>
+    ${d.id && isAdmin() ? '<button class="btn red block sm" style="margin-top:8px" id="dfd">Delete deal</button>' : ''}`);
+  const calc = () => {
+    const k = chipVals('dk')[0] || 'sale', v = numIn('df_v'), pct = numIn('df_pct'), amt = numIn('df_amt');
+    $('#df_vl').textContent = k === 'rent' ? 'Monthly rent (₹)' : 'Deal value (₹)';
+    const auto = v && pct ? (v * pct) / 100 : null;
+    $('#df_calc').innerHTML = amt ? `Brokerage ${inr(amt)} · pending ${inr(Math.max(0, amt - (numIn('df_r') || 0)))}` : auto ? `Brokerage at ${pct}% = <b>${inr(auto)}</b>` : k === 'rent' && v ? 'Tip: rental brokerage is often one month\'s rent. Enter the amount.' : '';
+  };
+  chipPick('dk', false, calc); ['df_v', 'df_pct', 'df_amt', 'df_r'].forEach((id) => ($('#' + id).oninput = calc)); calc();
+  $('#dfx').onclick = () => { closeSheet(); if (after) after(); };
+  if ($('#dfd')) $('#dfd').onclick = async () => { if (!window.confirm('Delete this deal?')) return; const { error } = await sb.from('deals').delete().eq('id', d.id); if (error) return toast(error.message); closeSheet(); toast('Deleted'); if (after) after(); };
+  $('#dfs').onclick = async () => {
+    const v = numIn('df_v'), pct = numIn('df_pct');
+    const row = { kind: chipVals('dk')[0] || 'sale', customer_name: $('#df_c').value.trim() || null, project: $('#df_p').value.trim() || null, deal_value: v, brokerage_pct: pct,
+      brokerage_amount: numIn('df_amt') ?? (v && pct ? Math.round((v * pct) / 100) : null), received: numIn('df_r') || 0, booking_date: $('#df_d').value || null, status: $('#df_s').value, notes: $('#df_n').value.trim() || null };
+    if (!row.customer_name) return toast('Enter the customer name');
+    if (!d.id && l) row.lead_id = l.id;
+    if (isAdmin() && $('#df_ag')) row.agent_id = $('#df_ag').value;
+    $('#dfs').disabled = true;
+    const { error } = d.id ? await sb.from('deals').update(row).eq('id', d.id) : await sb.from('deals').insert(row);
+    if (error) { $('#dfs').disabled = false; return toast(error.message); }
+    // a new deal on a lead that is not booked yet: move the lead to Booked (it is logged like any other update)
+    if (askBook && $('#df_bk') && $('#df_bk').checked && row.status !== 'cancelled') {
+      const r = await sb.from('calls').insert({ lead_id: l.id, agent_id: S.profile.id, outcome: 'booked', temperature: 'hot', note: 'Booked' + (row.brokerage_amount ? ' · brokerage ' + inr(row.brokerage_amount) : '') + (row.project ? ' · ' + row.project : '') });
+      if (r.error) toast(r.error.message);
+    }
+    closeSheet(); toast('💼 Deal saved'); if (after) after();
+  };
+}
+function dealCard(d) {
+  const pend = Math.max(0, Number(d.brokerage_amount || 0) - Number(d.received || 0));
+  return `<div class="card lead" data-did="${d.id}"><div class="av" style="background:linear-gradient(135deg,#16a34a,#0d7a3e);border-radius:12px">₹</div>
+    <div class="mid"><div class="nm">${esc(d.customer_name || 'Customer')}</div><div class="ph">${esc([d.project, d.kind === 'rent' ? 'Rent' : 'Sale', d.booking_date && new Date(d.booking_date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })].filter(Boolean).join(' · '))}${isAdmin() && d.agent ? ' · 👤 ' + esc(d.agent.full_name) : ''}</div>
+      <div class="sub"><b style="color:var(--text)">${d.brokerage_amount ? inr(d.brokerage_amount) + ' brokerage' : money(d.deal_value)}</b><span class="pill ${d.status === 'cancelled' ? 'not_interested' : pend ? 'call_back' : 'booked'}">${d.status === 'cancelled' ? 'Cancelled' : pend ? inr(pend) + ' pending' : 'Fully received'}</span></div></div></div>`;
+}
+async function viewDeals(el) {
+  el.innerHTML = '<div class="empty">Loading…</div>';
+  const { data, error } = await sb.from('deals').select('*, agent:profiles!agent_id(full_name)').order('booking_date', { ascending: false }).limit(1000);
+  if (error) return (el.innerHTML = `<div class="empty">${esc(error.message)}</div>`);
+  const all = data || [];
+  const rng = S.dealRange || 'month';
+  const now = new Date(), y = now.getFullYear(), m = now.getMonth();
+  const from = { month: new Date(y, m, 1), last: new Date(y, m - 1, 1), year: new Date(now.getMonth() >= 3 ? y : y - 1, 3, 1), all: new Date(2000, 0, 1) }[rng];
+  const to = rng === 'last' ? new Date(y, m, 1) : new Date(2100, 0, 1);
+  const list = all.filter((d) => { const t = new Date(d.booking_date || d.created_at); return t >= from && t < to; });
+  const live = list.filter((d) => d.status !== 'cancelled');
+  const exp = live.reduce((s, d) => s + Number(d.brokerage_amount || 0), 0), rec = live.reduce((s, d) => s + Number(d.received || 0), 0);
+  el.innerHTML = `<div class="seg">${[['month', 'This month'], ['last', 'Last month'], ['year', 'This year'], ['all', 'All']].map(([k, l]) => `<button data-r="${k}" class="${rng === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div class="grid"><div class="stat"><small>Deals</small><b>${live.length}</b><em>${list.length - live.length ? list.length - live.length + ' cancelled' : ''}</em></div><div class="stat"><small>Brokerage</small><b>${money(exp) || '₹0'}</b><em>expected</em></div>
+      <div class="stat"><small>Received</small><b style="color:var(--green)">${money(rec) || '₹0'}</b></div><div class="stat"><small>Pending</small><b style="color:${exp - rec > 0 ? 'var(--red)' : 'inherit'}">${money(Math.max(0, exp - rec)) || '₹0'}</b></div></div>
+    <div class="note" style="margin:0 2px 8px">“This year” starts on 1 April.</div>
+    <div id="dlist">${list.length ? list.map(dealCard).join('') : '<div class="empty">No deals in this period.<div class="note">When a lead is booked, the app asks for the deal details. You can also add one with +.</div></div>'}</div>
+    <button class="fab" id="dadd" title="Add a deal">${ic('plus')}</button>`;
+  el.querySelectorAll('.seg [data-r]').forEach((b) => (b.onclick = () => { S.dealRange = b.dataset.r; viewDeals(el); }));
+  el.querySelectorAll('[data-did]').forEach((c) => (c.onclick = () => openDealForm({ deal: all.find((x) => String(x.id) === c.dataset.did) }, () => viewDeals(el))));
+  $('#dadd').onclick = () => openDealForm({}, () => viewDeals(el));
+}
+
+// ---------- reports ----------
+async function viewReports(el) {
+  el.innerHTML = '<div class="empty">Loading…</div>';
+  const rng = S.repRange || 'month';
+  const now = new Date(), y = now.getFullYear(), m = now.getMonth();
+  const from = { month: new Date(y, m, 1), last: new Date(y, m - 1, 1), d90: new Date(now.getTime() - 90 * 864e5), year: new Date(m >= 3 ? y : y - 1, 3, 1) }[rng];
+  const to = rng === 'last' ? new Date(y, m, 1) : new Date(now.getTime() + 864e5);
+  const iso = (d) => d.toISOString();
+  // counted in the database, so months with thousands of leads and calls are counted in full
+  const [sr, br, dr, ar] = await Promise.all([
+    sb.rpc('report_sources', { p_from: iso(from), p_to: iso(to) }),
+    sb.rpc('report_board', { p_from: iso(from), p_to: iso(to) }),
+    sb.from('deals').select('agent_id,brokerage_amount,received,status,booking_date').gte('booking_date', from.toLocaleDateString('en-CA')).lt('booking_date', to.toLocaleDateString('en-CA')).limit(2000),
+    isAdmin() ? sb.from('ad_spend').select('*').gte('month', new Date(from.getFullYear(), from.getMonth(), 1).toLocaleDateString('en-CA')).lt('month', to.toLocaleDateString('en-CA')).order('month', { ascending: false }) : Promise.resolve({ data: [] }),
+  ]);
+  const err = sr.error || br.error;
+  if (err) return (el.innerHTML = `<div class="empty">${esc(err.message)}</div>`);
+  const deals = (dr.data || []).filter((d) => d.status !== 'cancelled'), spend = ar.data || [];
+  const rows = (sr.data || []).map((r) => [r.grp, { n: +r.n, called: +r.called, int: +r.interested, vis: +r.visits, book: +r.booked }]);
+  const spendBy = {}; spend.forEach((s) => { spendBy[s.source] = (spendBy[s.source] || 0) + Number(s.amount || 0); });
+  const per = (amt, n) => (amt && n ? inr(amt / n) : '–');
+  const bmap = {}; (br.data || []).forEach((b) => (bmap[b.agent_id] = b));
+  const sum = (k) => (br.data || []).reduce((s, b) => s + Number(b[k] || 0), 0);
+  // agents (and the admin, when the admin logged visits or bookings) with their numbers
+  const people = isAdmin() ? S.agents.filter((a) => isAgent(a) || (bmap[a.id] && (Number(bmap[a.id].visits) || Number(bmap[a.id].bookings)))) : [S.profile];
+  const board = people.map((u) => { const b = bmap[u.id] || {}; const dl = deals.filter((d) => d.agent_id === u.id); return { u, dialed: +b.dialed || 0, conn: +b.connected || 0, talk: +b.talk || 0, vis: +b.visits || 0, book: +b.bookings || 0, brok: dl.reduce((s, d) => s + Number(d.brokerage_amount || 0), 0) }; })
+    .sort((a, b) => b.book - a.book || b.brok - a.brok || b.vis - a.vis || b.conn - a.conn);
+  const totSpend = Object.values(spendBy).reduce((s, x) => s + x, 0);
+  const nLeads = rows.reduce((s, [, r]) => s + r.n, 0);
+  el.innerHTML = `<div class="seg">${[['month', 'This month'], ['last', 'Last month'], ['d90', '90 days'], ['year', 'This year']].map(([k, l]) => `<button data-r="${k}" class="${rng === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div class="grid"><div class="stat"><small>New leads</small><b>${nLeads}</b></div><div class="stat"><small>Site visits done</small><b>${sum('visits')}</b></div>
+      <div class="stat"><small>Bookings</small><b>${sum('bookings')}</b></div><div class="stat"><small>Brokerage booked</small><b>${money(deals.reduce((s, d) => s + Number(d.brokerage_amount || 0), 0)) || '₹0'}</b></div></div>
+    <div class="sec"><h2>Where the leads came from</h2></div>
+    ${rows.length ? `<div class="menu">${rows.map(([g, r]) => `<div class="rrow"><div class="rt"><b>${esc(g)}</b><span>${r.n} lead${r.n === 1 ? '' : 's'}</span></div>
+      <div class="fbar"><i style="width:${Math.max(2, Math.round((r.n / Math.max(1, rows[0][1].n)) * 100))}%"></i></div>
+      <div class="nums"><span>${r.called} called</span><span class="b">${r.int} interested</span><span class="g">${r.vis} visit${r.vis === 1 ? '' : 's'}</span><span class="g">${r.book} booked</span>${r.n ? `<span>${+((r.vis / r.n) * 100).toFixed(1)}% came for a visit</span>` : ''}</div>
+      ${isAdmin() && spendBy[g] ? `<div class="nums"><span class="m">${inr(spendBy[g])} spent</span><span class="m">${per(spendBy[g], r.n)} a lead</span><span class="m">${per(spendBy[g], r.vis)} a visit</span><span class="m">${per(spendBy[g], r.book)} a booking</span></div>` : ''}</div>`).join('')}</div>` : '<div class="card note">No leads came in during this period.</div>'}
+    <div class="note">“Interested” counts leads now at interested, visit booked or done, negotiation or booked. Visits and bookings here are counted on the leads that came in during this period.</div>
+    <div class="sec"><h2>${isAdmin() ? 'Team leaderboard' : 'My numbers'}</h2></div>
+    <div class="menu">${board.map((b, i) => `<div class="rrow"><div class="rt"><b>${isAdmin() && board.length > 1 && (b.book || b.vis || b.conn) ? ['🥇 ', '🥈 ', '🥉 '][i] || '' : ''}${esc(b.u.full_name || b.u.email || 'Admin')}</b><span>${b.brok ? inr(b.brok) + ' brokerage' : b.book ? b.book + ' booking' + (b.book === 1 ? '' : 's') : ''}</span></div>
+      <div class="nums"><span>${b.dialed} dialed</span><span class="b">${b.conn} connected</span><span>${fmtTalk(b.talk)} talk</span><span class="g">${b.vis} visit${b.vis === 1 ? '' : 's'} done</span><span class="g">${b.book} booking${b.book === 1 ? '' : 's'}</span></div></div>`).join('')}</div>
+    ${isAdmin() ? `<div class="sec"><h2>Ad money spent</h2><button class="link" id="asadd">＋ Add</button></div>
+      ${spend.length ? `<div class="menu">${spend.map((s) => `<div class="trow" style="cursor:default"><span class="tx"><b>${esc(s.source)}${s.project ? ' · ' + esc(s.project) : ''}</b><small>${new Date(s.month).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}${s.notes ? ' · ' + esc(s.notes) : ''}</small></span><b>${inr(s.amount)}</b><button class="iconb" data-asdel="${s.id}" style="color:var(--red);width:32px;height:32px">${ic('trash', 'width:16px;height:16px')}</button></div>`).join('')}</div><div class="note">Total ${inr(totSpend)} in this period.</div>` : '<div class="card note">Add what you spend on Meta, OLX or portals each month to see the cost of every lead, visit and booking.</div>'}` : ''}`;
+  el.querySelectorAll('.seg [data-r]').forEach((b) => (b.onclick = () => { S.repRange = b.dataset.r; viewReports(el); }));
+  if ($('#asadd')) $('#asadd').onclick = () => {
+    const ym = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }).slice(0, 7);
+    openSheet(`<h3>Add ad money</h3><label>Month</label><input id="as_m" type="month" value="${ym}">
+      <label>Source</label><select id="as_s">${['Meta ads', 'WhatsApp', 'Website', 'OLX', 'Online', 'Cold calling', 'Referral', 'Walk-in'].map((x) => `<option>${x}</option>`).join('')}</select>
+      <label>Amount (₹)</label><input id="as_a" type="text" inputmode="numeric"><label>Project (optional)</label><input id="as_p" type="text"><label>Note (optional)</label><input id="as_n" type="text">
+      <div class="row" style="margin-top:14px"><button class="btn ghost" id="asx">Cancel</button><button class="btn gold" id="ass">Save</button></div>`);
+    $('#asx').onclick = closeSheet;
+    $('#ass').onclick = async () => {
+      const amount = numIn('as_a'); if (!amount) return toast('Enter the amount');
+      const { error } = await sb.from('ad_spend').insert({ month: $('#as_m').value + '-01', source: $('#as_s').value, amount, project: $('#as_p').value.trim() || null, notes: $('#as_n').value.trim() || null });
+      if (error) return toast(error.message); closeSheet(); toast('Saved'); viewReports(el);
+    };
+  };
+  el.querySelectorAll('[data-asdel]').forEach((b) => (b.onclick = async () => { if (!window.confirm('Delete this entry?')) return; await sb.from('ad_spend').delete().eq('id', b.dataset.asdel); viewReports(el); }));
+}
+
+// brokerage this month, shown on the dashboards (tap to open Deals)
+function moneyRow(el) {
+  const box = el.querySelector('#moneyrow'); if (!box) return;
+  const m0 = new Date(); m0.setDate(1); m0.setHours(0, 0, 0, 0);
+  sb.from('deals').select('brokerage_amount,received,status').gte('booking_date', m0.toLocaleDateString('en-CA')).then(({ data, error }) => {
+    if (error || !box.isConnected) return;
+    const live = (data || []).filter((d) => d.status !== 'cancelled');
+    const exp = live.reduce((s, d) => s + Number(d.brokerage_amount || 0), 0), rec = live.reduce((s, d) => s + Number(d.received || 0), 0);
+    box.innerHTML = `<button class="trow card" id="mny" style="margin-bottom:10px"><span class="ic green">${ic('star')}</span><span class="tx"><b>${live.length ? `${live.length} deal${live.length > 1 ? 's' : ''} this month · ${money(exp) || '₹0'} brokerage` : 'No deals yet this month'}</b><small>${live.length ? `${money(rec) || '₹0'} received · ${money(Math.max(0, exp - rec)) || '₹0'} pending` : 'When a lead is booked, add the deal to track the brokerage'}</small></span><span class="chev">${ic('chev')}</span></button>`;
+    box.querySelector('#mny').onclick = () => { S.tab = 'deals'; S.dealRange = 'month'; window.scrollTo(0, 0); renderShell(); };
+  });
+}
+
+// ---------- lead page extras ----------
+const dkeyIST = (d) => new Date(d).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+const hmIST = (d) => new Date(d).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true }).toUpperCase();
+function leadDealsCard(dls) {
+  if (!dls || !dls.length) return '';
+  return `<div class="pcard"><h3>💼 Deal${dls.length > 1 ? 's' : ''}</h3>${dls.map((d) => {
+    const pend = Math.max(0, Number(d.brokerage_amount || 0) - Number(d.received || 0));
+    return `<button class="trow" data-did="${d.id}" style="padding:10px 0;border-bottom:0;border-top:1px solid var(--line)"><span class="tx"><b>${d.brokerage_amount ? inr(d.brokerage_amount) + ' brokerage' : money(d.deal_value) || 'Deal'}</b><small>${esc([DSTAT[d.status], d.kind === 'rent' ? 'Rent' : 'Sale', d.project].filter(Boolean).join(' · '))}${d.status !== 'cancelled' && d.brokerage_amount ? ' · ' + (pend ? inr(pend) + ' pending' : 'fully received') : ''}</small></span><span class="chev">${ic('chev')}</span></button>`;
+  }).join('')}</div>`;
+}
+
+boot();
