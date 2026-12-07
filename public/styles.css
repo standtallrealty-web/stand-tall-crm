@@ -106,3 +106,17 @@ header.top button#pw,header.top button#bell{padding:6px 9px}
 .tpl{background:#fff;border-radius:12px;padding:10px 12px;margin-bottom:8px;font:inherit;color:inherit}
 
 .pill.online{background:#1877f2;color:#fff;margin-left:4px}
+
+/* tappable number tiles: every number opens the leads behind it */
+.stat.tap{position:relative;display:block;width:100%;border:1px solid #e6e9f0;font:inherit;font-size:15px;color:inherit;cursor:pointer;-webkit-appearance:none;appearance:none}
+.stat.tap::after{content:'›';position:absolute;right:10px;top:4px;font-size:22px;color:#a3afc2}
+.stat.tap:active{transform:scale(.98);background:#f2f6ff}
+.stat em{display:block;font-style:normal;font-size:11px;color:var(--muted);margin-top:3px}
+.stat.todo b{color:var(--red)}
+.stat.gold{border-color:#e0bb73}
+.grid .full{grid-column:span 2}
+td.go{cursor:pointer;color:#1d4ed8;font-weight:600}
+td.go small{color:var(--muted);font-weight:400}
+.callrow{cursor:pointer}
+.pill.no_answer{background:#f1f3f6;color:#5b6676}
+.ptitle{display:block;font-size:17px;font-weight:800;color:#14213a;margin-bottom:2px}

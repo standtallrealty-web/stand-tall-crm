@@ -356,7 +356,7 @@ async function viewToday(el) {
     <div style="font-size:44px;font-weight:800;line-height:1.1">${Math.max(0, TARGET_CONN - conn)}</div><div class="note">${conn >= TARGET_CONN ? '🎉 Target done! Keep going' : 'connected calls left'}</div>
     <div style="height:8px;background:#e8edf3;border-radius:6px;margin:8px 0;overflow:hidden"><div style="height:8px;width:${Math.min(100, conn)}%;background:#2e9e63"></div></div>
     <div class="note">Connected ${conn} of ${TARGET_CONN}</div></div>
-  <div class="grid"><div class="stat"><b>${dialed}</b><small>Calls dialed today</small></div><div class="stat"><b>${fresh.count || 0}</b><small>New leads left</small></div></div>
+  <div class="grid">${tile(dialed, 'Calls dialed today', `data-calls="${esc(me)}"`, dialed ? conn + ' connected' : '')}${tile(fresh.count || 0, 'New leads left', goAttr({ status: 'new', sort: 'old' }))}</div>
   ${fl.length ? `<h2>📁 My calling files</h2>${fl.map((x) => { const t = Number(x.total), c = Number(x.called), pct = t ? Math.round((c / t) * 100) : 0; return `<div class="card"><b>${esc(x.batch)}</b><div class="note">${c} called · ${t - c} left of ${t}</div><div style="height:8px;background:#e8edf3;border-radius:6px;margin-top:6px;overflow:hidden"><div style="height:8px;width:${pct}%;background:var(--green,#2e9e63)"></div></div></div>`; }).join('')}` : ''}
   ${onl.length ? `<h2>📣 New online leads (${onl.length}) · call these first</h2>${onl.map(leadCard).join('')}` : ''}
   <button class="btn ghost block sm" id="refl" style="margin-bottom:8px">＋ Add my own lead (referral)</button>
@@ -365,6 +365,7 @@ async function viewToday(el) {
   <h2>Follow-ups due (${leads.length})</h2>
   ${leads.length ? leads.map(leadCard).join('') : '<div class="empty">No follow-ups due. Good job! 🎉</div>'}`;
   bindLeadCards(el, leads.concat(onl));
+  bindGo(el);
   $('#next').onclick = callNext;
   $('#refl').onclick = () => openAddLead(() => viewToday(el));
 }
@@ -411,9 +412,12 @@ async function viewLeads(el) {
   const savedView = getPref('leadView', '');
   const defStatus = ['active', 'all'].includes(savedView) ? savedView : (isAdmin() ? 'all' : 'active');
   const sortPref = getPref('leadSort', 'new');
-  const f = { q: '', status: S.preset || defStatus, temp: '', agent: '', batch: '', project: '', fu: '', added: '', sort: LEAD_SORTS[sortPref] ? sortPref : 'new' };
+  // a Stats/Dashboard tile can open this list already filtered (S.preset = 'booked' or { status, temp, fu, agent, sort })
+  const pre = typeof S.preset === 'string' ? { status: S.preset } : (S.preset || {});
   S.preset = null;
-  const chips = [['active', 'Active'], ['all', 'All'], ['new', 'Not called yet'], ['interested', 'Interested'], ['site_visit', 'Visit booked'], ['visit_done', '🏠 Visit done'], ['negotiation', 'Negotiation'], ['booked', '✅ Booked'], ['call_back', 'Call back']];
+  const f = { q: '', status: pre.status || defStatus, temp: pre.temp || '', agent: pre.agent || '', batch: '', project: '', fu: pre.fu || '', added: '', sort: LEAD_SORTS[pre.sort] ? pre.sort : (LEAD_SORTS[sortPref] ? sortPref : 'new') };
+  let ptitle = pre.title || '', firstLoad = true;
+  const chips = [['active', 'Active'], ['all', 'All'], ['new', 'Not called yet'], ['interested', 'Interested'], ['call_back', 'Call back'], ['no_answer', 'No answer'], ['site_visit', 'Visit booked'], ['visit_done', '🏠 Visit done'], ['negotiation', 'Negotiation'], ['booked', '✅ Booked']];
   el.innerHTML = `
   <button class="btn gold block sm" id="addl" style="margin-bottom:8px">＋ Add lead</button>
   <input id="q" type="text" placeholder="Search name, phone or society">
@@ -427,7 +431,7 @@ async function viewLeads(el) {
     <select id="fp"><option value="">All projects</option></select>
   </div>
   <div class="row" style="margin-top:8px">
-    <select id="ff"><option value="">Any follow-up</option><option value="overdue">Follow-up overdue</option><option value="today">Follow-up today</option><option value="week">Follow-up next 7 days</option><option value="none">No follow-up set</option></select>
+    <select id="ff"><option value="">Any follow-up</option><option value="due">Due now (overdue + today)</option><option value="overdue">Follow-up overdue</option><option value="today">Follow-up today</option><option value="week">Follow-up next 7 days</option><option value="none">No follow-up set</option></select>
     <select id="fd"><option value="">Added any time</option><option value="today">Added today</option><option value="7">Added last 7 days</option><option value="30">Added last 30 days</option></select>
   </div>
   ${isAdmin() ? `<select id="fa" style="margin-top:8px"><option value="">All agents</option><option value="none">Unassigned</option>${S.agents.filter(isAgent).map((a) => `<option value="${a.id}">${esc(a.full_name || a.email)}</option>`).join('')}</select>
@@ -445,7 +449,8 @@ async function viewLeads(el) {
     if (f.temp) q = q.eq('temperature', f.temp);
     if (f.project) q = q.ilike('project', `%${f.project}%`);
     const now = new Date();
-    if (f.fu === 'overdue') q = q.lt('next_followup', now.toISOString());
+    if (f.fu === 'due') q = q.lte('next_followup', endOfToday().toISOString());
+    else if (f.fu === 'overdue') q = q.lt('next_followup', now.toISOString());
     else if (f.fu === 'today') q = q.gte('next_followup', startOfToday().toISOString()).lte('next_followup', endOfToday().toISOString());
     else if (f.fu === 'week') q = q.gte('next_followup', now.toISOString()).lte('next_followup', new Date(now.getTime() + 7 * 864e5).toISOString());
     else if (f.fu === 'none') q = q.is('next_followup', null);
@@ -457,14 +462,17 @@ async function viewLeads(el) {
   };
   const query = (from, to) => LEAD_SORTS[f.sort][1].reduce((q, [c, o]) => q.order(c, o), filt(sb.from('leads').select(LEAD_SELECT, { count: 'exact' }))).range(from, to);
   const load = async (reset) => {
-    if (reset) { page = 0; all = []; $('#list').innerHTML = '<div class="empty">Loading…</div>'; }
+    if (reset) { page = 0; all = []; $('#list').innerHTML = '<div class="empty">Loading…</div>'; if (!firstLoad) ptitle = ''; }
+    const jump = firstLoad && ptitle; firstLoad = false;
     const { data, error, count } = await query(page * PAGE, page * PAGE + PAGE - 1);
     if (error) return toast(error.message);
     all = all.concat(data);
     $('#list').innerHTML = all.length ? all.map(leadCard).join('') : '<div class="empty">No leads found</div>';
     bindLeadCards($('#list'), all);
     $('#more').style.display = data.length === PAGE ? 'block' : 'none';
-    if (typeof count === 'number') $('#cnt').innerHTML = `<b>${count}</b> lead${count === 1 ? '' : 's'}${filtered() ? ' · <a href="#" id="clr" style="color:#0f766e;font-weight:600">Clear filters</a>' : ''}`;
+    if (typeof count === 'number') $('#cnt').innerHTML = `${ptitle ? `<span class="ptitle">${esc(ptitle)}</span>` : ''}<b>${count}</b> lead${count === 1 ? '' : 's'}${filtered() ? ' · <a href="#" id="clr" style="color:#0f766e;font-weight:600">Clear filters</a>' : ''}`;
+    // opened from a number on Stats: go straight to the leads, the filters stay just above
+    if (jump) window.scrollTo({ top: Math.max(0, $('#cnt').getBoundingClientRect().top + window.scrollY - 100) });
     if ($('#clr')) $('#clr').onclick = (e) => { e.preventDefault(); clearAll(); };
     page++;
   };
@@ -904,44 +912,93 @@ function openDisposition(lead, preset) {
 }
 
 // ---------- Dashboard / stats ----------
+// every number opens the exact list of leads behind it
+const goLeads = (p) => { S.preset = p; S.tab = 'leads'; renderShell(); };
+const goAttr = (p) => `data-go="${esc(JSON.stringify(p))}"`;
+function bindGo(el) {
+  // the list opens with the tile's name on top (e.g. "Call backs left"), or "Agent · Column" for the admin table
+  const titleOf = (x) => {
+    if (x.tagName === 'TD') { const tr = x.parentElement, th = x.closest('table').rows[0].cells[x.cellIndex]; return tr.cells[0].innerText.trim() + ' · ' + (x.cellIndex ? th.innerText.trim() : 'All leads'); }
+    const sm = x.querySelector('small'); return sm ? sm.innerText.trim() : '';
+  };
+  el.querySelectorAll('[data-go]').forEach((x) => (x.onclick = () => goLeads({ ...JSON.parse(x.dataset.go), title: titleOf(x) })));
+  el.querySelectorAll('[data-calls]').forEach((x) => (x.onclick = () => openTodayCalls(x.dataset.calls, x.dataset.who || '')));
+}
+const tile = (n, label, go, sub = '', cls = '') => `<button class="stat tap ${cls}" ${go}><b>${n}</b><small>${label}</small>${sub ? `<em>${sub}</em>` : ''}</button>`;
+const isConnected = (c) => (c.duration_sec != null ? c.duration_sec > 0 : !['no_answer', 'wrong_number', 'visit_done'].includes(c.outcome));
+
+// today's calls of one agent (same rule as the "dialed" count: a site-visit entry without a call is not a call)
+async function openTodayCalls(agentId, who) {
+  openSheet('<div class="empty">Loading…</div>');
+  const { data, error } = await sb.from('calls').select('id, called_at, outcome, duration_sec, note, lead:leads(*, agent:profiles!assigned_to(full_name,agent_code))')
+    .eq('agent_id', agentId).gte('called_at', startOfToday().toISOString()).order('called_at', { ascending: false }).limit(1000);
+  if (error) { closeSheet(); return toast(error.message); }
+  const rows = (data || []).filter((c) => !(c.outcome === 'visit_done' && c.duration_sec == null));
+  const conn = rows.filter(isConnected).length;
+  const tm = (d) => new Date(d).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true });
+  openSheet(`<h3>${who ? esc(who) + ' · ' : ''}Calls today (${rows.length})</h3><div class="note">${conn} connected · tap a call to open the lead</div>
+    ${rows.length ? rows.map((c, i) => `<div class="hist callrow" data-i="${i}"><b>${esc(c.lead ? c.lead.name || c.lead.phone : 'Lead not in this list any more')}</b> <span class="pill ${esc(c.outcome)}">${esc(STATUS[c.outcome] || c.outcome)}</span><br><small>${tm(c.called_at)}${c.lead ? ' · ' + esc(c.lead.phone) : ''}${c.duration_sec != null ? (c.duration_sec > 0 ? ' · 📞 ' + fmtDur(c.duration_sec) : ' · not connected') : ''}</small></div>`).join('') : '<div class="empty">No calls yet today</div>'}
+    <button class="btn ghost block" style="margin-top:12px" id="cl">Close</button>`);
+  $('#cl').onclick = closeSheet;
+  document.querySelectorAll('#sheet-root .callrow').forEach((x) => (x.onclick = () => { const c = rows[Number(x.dataset.i)]; if (c && c.lead) openLead(c.lead); }));
+}
+
 async function viewDash(el) {
   el.innerHTML = '<div class="empty">Loading…</div>';
-  const [ls, cs, dsr] = await Promise.all([sb.rpc('lead_stats'), sb.rpc('call_stats', { p_since: startOfToday().toISOString() }), sb.rpc('day_stats', { p_since: startOfToday().toISOString() })]);
+  const me = S.profile.id, eot = endOfToday().toISOString();
+  // call-backs / no-answer retries that are due by tonight (what is still left to do)
+  const due = (st) => (isAdmin() ? null : sb.from('leads').select('id', { count: 'exact', head: true }).eq('assigned_to', me).eq('status', st).lte('next_followup', eot));
+  const [ls, dsr, cbd, nad] = await Promise.all([sb.rpc('lead_stats'), sb.rpc('day_stats', { p_since: startOfToday().toISOString() }), due('call_back'), due('no_answer')]);
   const dsx = dsr.data || [];
   if (ls.error) return (el.innerHTML = `<div class="empty">${esc(ls.error.message)}</div>`);
-  const rows = ls.data || [], calls = cs.data || [];
+  const rows = ls.data || [];
+  const ACT = new Set(ACTIVE_STATUSES);
   const agg = (id) => {
     const r = rows.filter((x) => x.assigned_to === id);
     const by = (f) => r.filter(f).reduce((s, x) => s + Number(x.n), 0);
+    const st = (k) => by((x) => x.status === k);
+    const d = dsx.find((x) => x.agent_id === id) || {};
     return {
-      total: by(() => true), new: by((x) => x.status === 'new'), interested: by((x) => x.status === 'interested'),
-      call_back: by((x) => x.status === 'call_back'), site_visit: by((x) => x.status === 'site_visit'), visit_done: by((x) => x.status === 'visit_done'), booked: by((x) => x.status === 'booked'),
-      not_interested: by((x) => x.status === 'not_interested'),
-      hot: by((x) => x.temperature === 'hot' && x.status !== 'new'), warm: by((x) => x.temperature === 'warm' && x.status !== 'new'),
-      today: calls.filter((c) => c.agent_id === id).reduce((s, c) => s + Number(c.n), 0),
+      total: by(() => true), new: st('new'), interested: st('interested'), call_back: st('call_back'), no_answer: st('no_answer'),
+      site_visit: st('site_visit'), visit_done: st('visit_done'), negotiation: st('negotiation'), booked: st('booked'), not_interested: st('not_interested'),
+      // hot / warm = leads still in play (same rule as the Active list), so the tile and the list always match
+      hot: by((x) => x.temperature === 'hot' && ACT.has(x.status)), warm: by((x) => x.temperature === 'warm' && ACT.has(x.status)),
+      dialed: Number(d.dialed || 0), connected: Number(d.connected || 0),
     };
   };
   if (!isAdmin()) {
-    const a = agg(S.profile.id);
-    el.innerHTML = `<div class="grid">
-      <div class="stat"><b>${a.total}</b><small>My leads</small></div><div class="stat"><b>${a.today}</b><small>Calls today</small></div>
-      <div class="stat"><b>${a.new}</b><small>Not called yet</small></div><div class="stat"><b>${a.interested}</b><small>Interested</small></div>
-      <div class="stat" id="bk" style="cursor:pointer;border:1px solid #e0bb73"><b>${a.booked}</b><small>✅ Booked clients</small></div><div class="stat"><b>${a.hot}</b><small>Hot</small></div><div class="stat"><b>${a.warm}</b><small>Warm</small></div>
-      <div class="stat"><b>${a.call_back}</b><small>Call back</small></div><div class="stat"><b>${a.site_visit}</b><small>Site visits booked</small></div>
-      <div class="stat" id="vdn" style="cursor:pointer"><b>${a.visit_done}</b><small>🏠 Site visits done</small></div></div>`;
-    $('#vdn').onclick = () => { S.preset = 'visit_done'; S.tab = 'leads'; renderShell(); };
-    $('#bk').onclick = goBooked;
+    const a = agg(me);
+    const cbNow = (cbd && cbd.count) || 0, naNow = (nad && nad.count) || 0;
+    const later = (n) => (n > 0 ? `+${n} later` : '');
+    el.innerHTML = `<div class="note" style="text-align:center;margin:0 0 8px">Tap any number to see those leads</div><div class="grid">
+      ${tile(a.total, 'My leads', goAttr({ status: 'all' }), '', 'full')}
+      ${tile(a.dialed, 'Calls today', `data-calls="${esc(me)}"`, a.dialed ? a.connected + ' connected' : '')}
+      ${tile(a.new, 'Not called yet', goAttr({ status: 'new', sort: 'old' }))}
+      ${tile(naNow, 'No answer · call again', goAttr(naNow ? { status: 'no_answer', fu: 'due', sort: 'fu' } : { status: 'no_answer', sort: 'fu' }), later(a.no_answer - naNow), naNow ? 'todo' : '')}
+      ${tile(cbNow, 'Call backs left', goAttr(cbNow ? { status: 'call_back', fu: 'due', sort: 'fu' } : { status: 'call_back', sort: 'fu' }), later(a.call_back - cbNow), cbNow ? 'todo' : '')}
+      ${tile(a.hot, '🔥 Hot', goAttr({ status: 'active', temp: 'hot', sort: 'fu' }))}
+      ${tile(a.warm, 'Warm', goAttr({ status: 'active', temp: 'warm', sort: 'fu' }))}
+      ${tile(a.interested, 'Interested', goAttr({ status: 'interested', sort: 'fu' }))}
+      ${tile(a.site_visit, 'Site visits booked', goAttr({ status: 'site_visit', sort: 'fu' }))}
+      ${tile(a.visit_done, '🏠 Site visits done', goAttr({ status: 'visit_done' }))}
+      ${tile(a.negotiation, 'Negotiation', goAttr({ status: 'negotiation', sort: 'fu' }))}
+      ${tile(a.booked, '✅ Booked clients', goAttr({ status: 'booked' }), '', 'gold')}
+      ${tile(a.not_interested, 'Not interested', goAttr({ status: 'not_interested' }))}</div>`;
+    bindGo(el);
     addCatcherCard(el);
     return;
   }
   const pend = (await sb.from('lead_submissions').select('id', { count: 'exact', head: true }).eq('status', 'pending')).count || 0;
   const unassigned = agg(null).total, total = rows.reduce((s, x) => s + Number(x.n), 0);
+  const booked = rows.filter((x) => x.status === 'booked').reduce((t, x) => t + Number(x.n), 0);
   const ag = S.agents.filter(isAgent);
-  el.innerHTML = `${pend ? `<div class="card" id="pap" style="cursor:pointer;border:1px solid #e0bb73;text-align:center"><b>📝 ${pend} lead${pend > 1 ? 's' : ''} waiting for your approval</b><div class="note">Tap to review</div></div>` : ''}<div class="grid"><div class="stat"><b>${total}</b><small>Total leads</small></div><div class="stat"><b>${unassigned}</b><small>Unassigned</small></div>
-  <div class="stat" id="bk" style="cursor:pointer;border:1px solid #e0bb73;grid-column:span 2"><b>${rows.filter((x) => x.status === 'booked').reduce((t, x) => t + Number(x.n), 0)}</b><small>✅ Booked clients (tap to see the list)</small></div></div>
-  <div class="tablewrap"><table><tr><th>Agent</th><th>Leads</th><th>New</th><th>Connected (of ${TARGET_CONN})</th><th>Interested</th><th>Call back</th><th>Visit booked</th><th>Visit done</th><th>Booked</th><th>Not int.</th><th>Hot</th><th>Warm</th></tr>
-  ${ag.map((a) => { const x = agg(a.id); return `<tr><td>${esc(a.full_name || a.email)}</td><td>${x.total}</td><td>${x.new}</td><td><b>${((dsx.find((d) => d.agent_id === a.id) || {}).connected) || 0}</b></td><td>${x.interested}</td><td>${x.call_back}</td><td>${x.site_visit}</td><td>${x.visit_done}</td><td>${x.booked}</td><td>${x.not_interested}</td><td>${x.hot}</td><td>${x.warm}</td></tr>`; }).join('')}</table></div>`;
-  $('#bk').onclick = goBooked;
+  const cell = (n, p) => `<td class="go" ${goAttr(p)}>${n}</td>`;
+  el.innerHTML = `${pend ? `<div class="card" id="pap" style="cursor:pointer;border:1px solid #e0bb73;text-align:center"><b>📝 ${pend} lead${pend > 1 ? 's' : ''} waiting for your approval</b><div class="note">Tap to review</div></div>` : ''}<div class="grid">${tile(total, 'Total leads', goAttr({ status: 'all' }))}${tile(unassigned, 'Unassigned', goAttr({ status: 'all', agent: 'none' }))}
+  ${tile(booked, '✅ Booked clients', goAttr({ status: 'booked' }), '', 'gold full')}</div>
+  <div class="note">Tap any number to see those leads. Connected = calls today that got through.</div>
+  <div class="tablewrap"><table><tr><th>Agent</th><th>Leads</th><th>New</th><th>Connected (target ${TARGET_CONN})</th><th>Interested</th><th>Call back</th><th>No answer</th><th>Visit booked</th><th>Visit done</th><th>Negotiation</th><th>Booked</th><th>Not int.</th><th>Hot</th><th>Warm</th></tr>
+  ${ag.map((a) => { const x = agg(a.id), A = { agent: a.id }; return `<tr><td class="go" ${goAttr({ ...A, status: 'all' })}>${esc(a.full_name || a.email)}</td>${cell(x.total, { ...A, status: 'all' })}${cell(x.new, { ...A, status: 'new', sort: 'old' })}<td class="go" data-calls="${esc(a.id)}" data-who="${esc(a.full_name || a.email)}"><b>${x.connected}</b> <small>of ${x.dialed} dialed</small></td>${cell(x.interested, { ...A, status: 'interested', sort: 'fu' })}${cell(x.call_back, { ...A, status: 'call_back', sort: 'fu' })}${cell(x.no_answer, { ...A, status: 'no_answer', sort: 'fu' })}${cell(x.site_visit, { ...A, status: 'site_visit', sort: 'fu' })}${cell(x.visit_done, { ...A, status: 'visit_done' })}${cell(x.negotiation, { ...A, status: 'negotiation', sort: 'fu' })}${cell(x.booked, { ...A, status: 'booked' })}${cell(x.not_interested, { ...A, status: 'not_interested' })}${cell(x.hot, { ...A, status: 'active', temp: 'hot', sort: 'fu' })}${cell(x.warm, { ...A, status: 'active', temp: 'warm', sort: 'fu' })}</tr>`; }).join('')}</table></div>`;
+  bindGo(el);
   if ($('#pap')) $('#pap').onclick = () => { S.tab = 'appr'; renderShell(); };
   addCatcherCard(el);
   sb.rpc('recordings_usage').then(({ data }) => {
